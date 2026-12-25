@@ -55,7 +55,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Passwort oben eingeben und eine Sicherung wählen. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><button id=restoreBtn>Backup prüfen</button>
 <h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 22</h3><p>Neu · verschlüsselte Backups, Offline-Modus und monatliche Sicherungserinnerung.</p>
+<h3>Version 23</h3><p>Neu · verschlüsselte Backups, Offline-Modus und monatliche Sicherungserinnerung.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -386,7 +386,7 @@ function repairNovember(){
  if(demo)return
  const panel=document.getElementById('repair')
  if(localStorage.novemberRestored==='yes'){
- panel.textContent='Sicherung wiederhergestellt.'
+ 
  return
 }
 const copies=novemberCopies(data)
@@ -405,16 +405,7 @@ const copies=novemberCopies(data)
  }catch{panel.textContent='Zu wenig Speicher für die Sicherung. Nichts geändert.';return}
  data=next
  }
- panel.innerHTML='<p>November 2026 · '+(copies.size?copies.size+' doppelte Buchungen entfernt.':'Sicherung vor Bereinigung vorhanden.')+' <button id="restoreCopy">Wiederherstellen</button></p>'
- document.getElementById('restoreCopy').onclick=()=>{
-  const backup=JSON.parse(localStorage.novemberBackup)
-  if(!confirm('Den Stand vor der Bereinigung wiederherstellen? Änderungen seitdem gehen verloren.'))return
-  localStorage.monatsblick=JSON.stringify(backup)
-  localStorage.novemberRestored="yes"
-  data=backup
-  panel.textContent='Sicherung wiederhergestellt.'
-  render()
- }
+ if(copies.size)panel.textContent=copies.size+' doppelte November-Buchungen entfernt.'
 }
 repairNovember()
 render()
