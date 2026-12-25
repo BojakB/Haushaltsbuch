@@ -48,8 +48,23 @@ function remind(){
  el('reminder').textContent=demo?'Beispieldaten':Date.now()-Number(storage.lastExport||0)>2592000000?'Backup empfohlen':'Nur auf diesem Gerät'
 }
 remind()
+function when(t){
+ return new Date(+t).toLocaleString('de-DE',{dateStyle:'medium',timeStyle:'short'})
+}
+function age(t){
+ const minutes=Math.floor((Date.now()-t)/60000)
+ if(minutes<1)return 'Gerade eben'
+ const [n,unit]=minutes<60?[minutes,'minute']:minutes<1440?[Math.floor(minutes/60),'hour']:[Math.floor(minutes/1440),'day']
+ return new Intl.RelativeTimeFormat('de-DE').format(-n,unit)
+}
+function refreshTimes(){
+ el('savedTime').textContent=storage.savedAt?when(storage.savedAt):storage.monatsblick?'Bisher unbekannt · ab der nächsten Änderung':'Noch keine eigenen Daten'
+ el('exportTime').textContent=storage.lastExport?age(+storage.lastExport)+' · '+when(storage.lastExport):'Noch kein Download erfasst'
+}
+setInterval(()=>{if(prefs.open)refreshTimes()},30000)
 window.openSettings=()=>{
- el('info').textContent=storage.monatsblick?JSON.parse(storage.monatsblick).length+' Buchungen · '+(storage.lastExport?'Letzter Exportversuch am '+new Date(+storage.lastExport).toLocaleDateString('de-DE'):'Noch kein Export'):'Beispieldaten · Importiere eine CSV oder stelle ein Backup wieder her.'
+ refreshTimes()
+ el('info').textContent=storage.monatsblick?JSON.parse(storage.monatsblick).length+' Buchungen auf diesem Gerät':'Beispieldaten · Importiere eine CSV oder stelle ein Backup wieder her.'
  el('exportFile').disabled=!storage.monatsblick
  prefs.showModal()
 }
@@ -75,7 +90,7 @@ el('exportFile').onclick=async()=>{
   msg.textContent='Jetzt auf den Download tippen und die Datei in iCloud Drive sichern. Prüfe, ob sie in „Dateien“ vorhanden ist.'
  }catch{msg.textContent='Sicherung fehlgeschlagen. Daten unverändert.'}
 }
-link.onclick=()=>{storage.lastExport=Date.now();remind()}
+link.onclick=()=>{storage.lastExport=Date.now();refreshTimes();remind()}
 el('restoreBtn').onclick=async()=>{
  try{
   const obj=await decrypt(el('restoreFile').files[0],pass.value)
@@ -83,7 +98,7 @@ el('restoreBtn').onclick=async()=>{
   if(!prefs.open||!confirm(n+' Buchungen wiederherstellen? Vorhandene Daten beider Konten werden ersetzt.'))return
   const old=snapshot()
   try{replace(obj)}catch{replace(old);msg.textContent='Zu wenig Speicher. Wiederherstellung abgebrochen.';return}
-  storage.removeItem('lastExport')
+  markSaved()
   location.reload()
  }catch{msg.textContent='Datei oder Passwort ungültig. Bitte prüfen.'}
 }
@@ -95,12 +110,24 @@ async function offline(){
  }
  try{
   const reg=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
-  const ready=()=>{status.textContent=reg.waiting?'Update verfügbar.':'Offline bereit · Daten bleiben lokal.';check.textContent=reg.waiting?'Update installieren':'Updates prüfen'}
+  const ready=()=>{status.textContent=reg.waiting?'Update verfügbar. Bitte vorher ein Backup erstellen.':'Offline bereit · Daten bleiben lokal.';check.textContent=reg.waiting?'Update installieren':'Updates prüfen'}
   navigator.serviceWorker.ready.then(ready)
   reg.onupdatefound=()=>{const worker=reg.installing;worker.onstatechange=()=>{if(worker.state==='installed')setTimeout(ready,300);if(worker.state==='redundant')status.textContent='Offline-Installation fehlgeschlagen.'}}
   check.onclick=async()=>{
    try{
-    if(reg.waiting){navigator.serviceWorker.oncontrollerchange=()=>location.reload();reg.waiting.postMessage('update')}
+    if(reg.waiting){
+     const prompt=el('updatePrompt')
+     refreshTimes()
+     el('ageNotice').textContent='Letzter Backup-Download · '+el('exportTime').textContent
+     prompt.returnValue='cancel'
+     prompt.onclose=()=>{
+      if(prompt.returnValue==='backup'){pass.focus();return}
+      if(prompt.returnValue!=='install'||!reg.waiting)return
+      navigator.serviceWorker.oncontrollerchange=()=>location.reload()
+      reg.waiting.postMessage('update')
+     }
+     prompt.showModal()
+    }
     else{await reg.update();ready()}
    }catch{status.textContent='Updateprüfung nicht möglich.'}
   }
