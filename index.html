@@ -1,5 +1,10 @@
 <!doctype html><html lang="de"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Haushaltsbuch Birkenstock</title><link rel="icon" href="logo.png"><link rel="apple-touch-icon" href="icon-180.png"><link rel="manifest" href="app.webmanifest"><meta name="theme-color" content="#f6f6ef">
 <style>
+#groups svg[role=slider]{display:block;touch-action:pan-y pinch-zoom;cursor:ew-resize;user-select:none;-webkit-user-select:none}
+#yearReadout{background:#edf4e7;padding:12px;border-radius:14px;margin:12px 0}
+#yearReadout .row{margin-top:7px;flex-wrap:wrap}
+#yearReadout strong{font-size:clamp(14px,4vw,17px)}
+
 #entries .muted .details{background:#f4f4f1;border-radius:12px;padding:12px}
 .muted .details{opacity:.55}
 #tools #reminder{width:auto!important}
@@ -8,7 +13,12 @@
 #fixedBox summary b:before{content:'▸ ';color:#467858}
 #fixedBox details[open]>summary b:before{content:'▾ '}
 #fixedBox .row{flex-wrap:wrap}
-#fixedBox .item{overflow-wrap:anywhere}
+#fixedBox{ -webkit-text-size-adjust:100%;text-size-adjust:100% }
+#fixedBox .item{overflow-wrap:anywhere;font-size:14px;line-height:1.4}
+#fixedBox .item>.row:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+#fixedBox .item>.row:first-child>b:first-child{white-space:normal;overflow-wrap:anywhere;font-weight:600}
+#fixedBox .item small,#fixedBox .item p,#fixedBox .ledger,#fixedBox .item summary{font-size:13px}
+#fixedBox h3{font-size:15px}
 #fixedBox button{padding:11px;background:#eaf1e4;color:#204e3f}
 #fixedBox .active{background:#124536;color:white}
 #fixedBox .ledger{max-height:210px;overflow:auto}
@@ -48,7 +58,7 @@ nav button.active{background:#103f30}
 .monthrow b{text-align:right}.track{position:relative;background:linear-gradient(90deg,#f8efef 49.5%,#bacbc4 49.5% 50.5%,#edf6ef 50.5%);height:18px;border-radius:4px}
 .track span{position:absolute;height:10px;top:4px;border-radius:4px}
 #savings{background:#e5efdf}#savings input{accent-color:#126145;min-height:32px;margin:6px 0}#savings h2{margin-bottom:6px}#savings .row{flex-wrap:wrap}#savings small{color:#40594b}#savings output{font-weight:700}
-#savings #amount{width:115px;font:600 16px system-ui;padding:8px;border:1px solid #93ad98;border-radius:9px}#amount[aria-invalid=true]{outline:2px solid #ae3043}
+#savings .amountLine{padding:10px 0;border-top:1px solid #c7d9c5}#savings label{margin:0}#savings #amount{text-align:right;width:115px;font:600 16px system-ui;padding:8px;border:1px solid #93ad98;border-radius:9px}#amount[aria-invalid=true]{outline:2px solid #ae3043}
 #savings button{cursor:pointer;padding:14px 0 4px;font-weight:650;border-top:1px solid #c7d9c5;margin-top:12px}
 #savings button{width:100%;background:transparent;text-align:left}#savings button[aria-pressed=true]{color:#126145}
 </style>
@@ -101,7 +111,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Passwort oben eingeben und eine Sicherung wählen. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, ETF-Beträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 26</h3><p>Neu · Importverwaltung unter + Import, Fixkosten bei den Ausgaben, Geschenke, Nicht werten und gemeinsame Zuordnung ähnlicher Buchungen.</p>
+<h3>Version 27</h3><p>Neu · Freie ETF-Beträge, jährliche Guthabenänderung, interaktive Jahresbilanz und Fixkosten nach Erstattungen. „Zu prüfen“ wird wieder korrekt angezeigt.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -165,7 +175,7 @@ function classify(name,purpose){
  [12,/versicherung|krankenvers|haftpflicht|\b(allianz|huk24|debeka|axa)\b/],
  [0,/\b(miete|kaltmiete|warmmiete|strom|stadtwerke|nebenkosten|hausgeld|gasabschlag)\b/],
  [10,/spotify|netflix|disney plus|youtube premium|amzn\s*prime|amazon prime|audible|apple com bill|rundfunkbeitrag/],
- [8,/\b(congstar|telekom|vodafone|telefonica|o2|mobilfunk|freenet|sim de)\b/],
+ [8,/\b(cong[\s-]*star|telekom|vodafone|telefonica|o2|mobilfunk|freenet|sim de)\b/],
  [9,/well[\s-]*hub|fitmart|fitness|mcfit|urban sports|gympass|fitx/],
  [13,/gewerkschaft|mitgliedsbeitrag|vereinsbeitrag/],
  [11,/\b(hotel|airbnb|booking com|hostel|lufthansa)\b/],
@@ -213,7 +223,7 @@ function treatment(r){
  const purpose=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
  if(+r.d.slice(8)>=20&&(/gehalt|lohn|bez[uü]ge/i.test(r.bookingText||'')||/\b(bezuege|bezüge|gehalt|lohn|gehaltszahlung|dienstbezüge)\b/i.test(purpose)))return salaryRule.value==='next'?'salary':salaryRule.value==='current'?'salaryCurrent':'normal'
  if(/\bwell[\s-]*hub\b/i.test(purpose))return refundModes[9]
- if(/\b(congstar|internet|telefon)\b/i.test(purpose))return 'refund'
+ if(/\b(cong[\s-]*star|internet|telefon)\b/i.test(purpose))return 'refund'
  return 'normal'
 }
 function savingsMonth(r){
@@ -247,7 +257,7 @@ function categoryMenu(r){
  const refund=refundModes.indexOf(treatment(r))
  const label=i=>r.v>0&&i===4?(treatment(r).startsWith('salary')?'Gehalt':'Eingang'):cats[i]
  const options=refund>=0?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
- (needsReview(r)?'<option value="restore" '+(r.excluded?'':'disabled')+'>Zu prüfen</option>':'')+
+ (needsReview(r)?'<option value="restore" '+(r.excluded?'':'disabled selected')+'>Zu prüfen</option>':'')+
  cats.map((_,i)=>'<option value="'+i+'" '+(r.c===i&&!needsReview(r)?'selected':'')+'>'+label(i)+'</option>').join('')
  return '<select aria-label="Kategorie" onchange="changeCategory('+data.indexOf(r)+',this.value)">'+options+'<option value="exclude" '+(r.excluded?'selected':'')+'>Nicht werten</option></select>'
 }
@@ -304,29 +314,29 @@ const etf=15
 function allocationKey(i){
  return ['invested',filter,date.getFullYear(),i+1].join('.')
 }
-function drawSavings(total,source){
+function drawSavings(total,source,hasTransfers){
  const bookings=source.filter(r=>r.v<0?r.c===etf:treatment(r)===refundModes[etf]).sort((a,b)=>b.d.localeCompare(a.d))
  const card=document.getElementById('savings')
  const {sent,invested}=total
- card.hidden=incomeOnly||!bookings.length
- if(card.hidden){if(category===etf)category=null;return}
- card.innerHTML='<div class=row><h2>Trade Republic</h2><b>'+money(sent)+'</b></div><small>Aus dem Überschuss übertragen · '+(annual?'Jahr':'Monat')+'</small>'+
- (annual?'':'<input aria-label="In ETF angelegter Betrag" type=range min=0 max="'+sent+'" step=1 value="'+invested+'">')+
- '<div class=row><div><small>In ETF angelegt</small><br><output></output></div><div><small>Als Guthaben</small><br><output></output></div></div>'
- const [fund,cash]=card.querySelectorAll('output')
+ if(!bookings.length&&category===etf)category=null
+ card.hidden=incomeOnly||(!hasTransfers&&(annual||!invested))
+ if(card.hidden)return
+ card.innerHTML='<div class=row><h2>Trade Republic</h2><small>'+(annual?date.getFullYear():'Monat')+'</small></div>'+
+ '<div class="row amountLine"><span>Überwiesen</span><b>'+money(sent)+'</b></div>'+
+ '<div class="row amountLine"><span>In ETFs investiert</span>'+(annual?'<b>'+money(invested)+'</b>':'<label><input id="amount" aria-label="ETF-Betrag in Euro" inputmode="decimal" type="text"> €</label>')+'</div>'+
+ '<div class="row amountLine"><span>Guthabenänderung</span><output></output></div>'
+ const cash=card.querySelector('output')
  function show(v){
-  fund.textContent=money(v)
   cash.textContent=money(sent-v)
+  cash.style.color=v>sent?'#a22236':'#125538'
  }
  show(invested)
- card.insertAdjacentHTML('beforeend','<button aria-pressed="'+(category===etf)+'">Buchungen ('+bookings.length+') ›</button>')
+ if(bookings.length)card.insertAdjacentHTML('beforeend','<button aria-pressed="'+(category===etf)+'">Buchungen ('+bookings.length+') ›</button>')
  card.onclick=e=>{
-  if(!e.target.closest('input,label'))pickCategory(etf)
+  if(bookings.length&&!e.target.closest('input,label'))pickCategory(etf)
  }
  if(annual)return
- const slider=card.querySelector('input')
- fund.insertAdjacentHTML('beforebegin','<input id="amount" aria-label="ETF-Betrag in Euro" inputmode="decimal" type="text"> €')
- fund.hidden=true
+ let last=invested
  const field=card.querySelector('#amount')
  const hint=document.createElement('small')
  hint.setAttribute('role','alert')
@@ -336,28 +346,25 @@ function drawSavings(total,source){
  function update(v){
   hint.textContent=''
   field.removeAttribute('aria-invalid')
-  slider.value=v
-  show(v)
-  slider.setAttribute('aria-valuetext',money(v))
-  if(!demo)storeValue(allocationKey(date.getMonth()),String(v))
- }
- slider.oninput=()=>{
-  field.value=format(+slider.value)
-  update(+slider.value)
+  try{
+   if(!demo)storeValue(allocationKey(date.getMonth()),String(v))
+   last=v
+   show(v)
+  }catch{hint.textContent='Betrag konnte nicht gespeichert werden.'}
  }
  field.onfocus=()=>field.select()
  field.oninput=()=>{
-  const raw=field.value.trim()
+  const raw=field.value.trim().replace(/^(\d{1,3}(?:\.\d{3})+,\d{1,2})$/,x=>x.replaceAll('.',''))
   const v=Math.round(Number(raw.replace(',','.'))*100)
-  if(!/^\d+([.,]\d{0,2})?$/.test(raw)||v>sent){
+  if(!/^\d+([.,]\d{0,2})?$/.test(raw)||!Number.isSafeInteger(v)){
    field.setAttribute('aria-invalid','true')
-   hint.textContent='Bitte 0 bis '+money(sent)+' mit maximal zwei Nachkommastellen eingeben.'
+   hint.textContent='Bitte einen positiven Betrag oder 0 mit maximal zwei Nachkommastellen eingeben.'
    return
   }
   update(v)
  }
  field.onblur=()=>{
-  field.value=format(+slider.value)
+  field.value=format(last)
   if(field.hasAttribute('aria-invalid')){
    field.removeAttribute('aria-invalid')
    hint.textContent='Ungültige Eingabe. Der letzte gültige Betrag bleibt gespeichert.'
@@ -384,7 +391,7 @@ refunds.forEach((amount,i)=>{
 })
 const balance=inc+extra+transfers-out
 const sent=sums[etf]
-const invested=Math.min(sent,Number(appStore.getItem(allocationKey(i)))||0)
+const invested=Number(appStore.getItem(allocationKey(i)))||0
 return {rows,inc,out,sent,invested,sums,refunds,extra,transfers,balance}
 }
 function openMonth(i){
@@ -406,6 +413,52 @@ function drawYear(reports){
  groups.innerHTML='<h2>Bilanz im Jahresverlauf</h2>'+(count?
  '<small>Kumuliert seit Januar · Monate ohne Buchungen bleiben unverändert.</small><svg role="img" aria-label="Kumulierte Jahresbilanz" viewBox="0 0 301 143" width="100%"><path stroke="#bccbc4" stroke-dasharray="4 3" d="M0 '+y(0)+'H301"/><polyline fill="none" stroke="#22624b" stroke-width="2.5" points="'+points+'"/>'+
  running.map((v,i)=>(reports[i].rows.length?'<circle cx="'+x(i)+'" cy="'+y(v)+'" r="4" fill="'+(v<0?'#b83243':'#197654')+'"/>':'')+'<text x="'+x(i)+'" y="136" text-anchor="middle" font-size="10" fill="#54645d">'+labels[i]+'</text>').join('')+'</svg><div class=row><small>Tief inkl. Start<br>'+money(low)+'</small><small>Hoch inkl. Start<br>'+money(high)+'</small></div>':'Noch keine Buchungen in diesem Jahr.')
+ if(count){
+  const graph=groups.querySelector('svg')
+  graph.insertAdjacentHTML('beforebegin','<div id="yearReadout"><b></b><div class="row"><div><small>Bilanz seit Januar</small><strong></strong></div><div><small>Monatsergebnis</small><strong></strong></div></div></div>')
+  const info=groups.querySelector('#yearReadout')
+  graph.insertAdjacentHTML('beforeend','<g pointer-events="none"><line y1="3" y2="119" stroke="#154735" stroke-width="1.25"/><circle r="6" stroke="white" stroke-width="2" fill="#124b38"/></g>')
+  const cursor=graph.querySelector('g'),dot=cursor.querySelector('circle')
+  graph.setAttribute('role','slider')
+  graph.setAttribute('aria-label','Monat der Jahresbilanz')
+  graph.setAttribute('tabindex','0')
+  graph.setAttribute('aria-valuemin','1')
+  graph.setAttribute('aria-valuemax','12')
+  graph.insertAdjacentHTML('afterend','<small style="display:block;text-align:center;margin-bottom:12px">Monat antippen oder Linie verschieben</small>')
+  let selected
+  function selectPoint(i){
+   selected=Math.max(0,Math.min(11,i))
+   const index=selected,amount=running[index],r=reports[index]
+   const label=new Date(date.getFullYear(),index,1).toLocaleDateString('de-DE',{month:'long',year:'numeric'})
+   info.querySelector('b').textContent=label+(r.rows.length?'':' · keine Buchungen')
+   const [balance,result]=info.querySelectorAll('strong')
+   balance.textContent=money(amount)
+   result.textContent=r.rows.length?money(r.balance):'–'
+   balance.style.color=amount<0?'#ab263d':'#103f30'
+   result.style.color=r.balance<0?'#ab263d':'#103f30'
+   cursor.setAttribute('transform','translate('+x(index)+' 0)')
+   dot.setAttribute('cy',y(amount))
+   dot.setAttribute('fill',balance.style.color)
+   graph.querySelectorAll('text').forEach((t,j)=>t.setAttribute('font-weight',j===index?'bold':'normal'))
+   graph.setAttribute('aria-valuenow',index+1)
+   graph.setAttribute('aria-valuetext',info.innerText.replaceAll('\n',' '))
+  }
+  function move(e){
+   const bounds=graph.getBoundingClientRect()
+   selectPoint(Math.round(((e.clientX-bounds.left)*301/bounds.width-13)/25))
+  }
+  graph.onpointerdown=e=>{
+   if(!e.isPrimary||e.button!==0)return
+   graph.setPointerCapture(e.pointerId)
+   move(e)
+  }
+  graph.onpointermove=e=>{if(graph.hasPointerCapture(e.pointerId))move(e)}
+  graph.onkeydown=e=>{
+   const target={ArrowLeft:selected-1,ArrowRight:selected+1,ArrowDown:selected-1,ArrowUp:selected+1,Home:0,End:11}[e.key]
+   if(typeof target==='number'){e.preventDefault();selectPoint(target)}
+  }
+  selectPoint(reports.map(r=>!!r.rows.length).lastIndexOf(true))
+ }
  entries.innerHTML='<h2>Monatsergebnisse</h2><p>Tippe auf einen Monat für die Details. Ein Strich bedeutet, dass Buchungen fehlen.</p>'+reports.map((r,i)=>{
  const v=r.balance,color=v<0?'#ae3043':'#187252'
  return '<button class="monthrow" onclick="openMonth('+i+')"><span>'+labels[i]+'</span><span class="track"><span style="background:'+color+';width:'+Math.abs(v)/max*50+'%;'+(v<0?'right':'left')+':50%"></span></span><b style="color:'+color+'">'+(r.rows.length?money(v):'–')+'</b></button>'
@@ -439,7 +492,7 @@ hero.className=balance<0?'negative':''
 hero.innerHTML='<small>'+(annual?'Jahresbilanz '+date.getFullYear():'Monatsergebnis')+'</small><h1>'+money(balance)+'</h1><div class=row><div><small>↙ Einnahmen</small><strong>'+money(inc)+'</strong></div><div><small>↗ Ausgaben</small><strong>'+money(out)+'</strong></div></div>'
 note.textContent=(demo?'Beispieldaten · ':'')+(transfers?'Eingehende Umbuchungen im Ergebnis +'+money(transfers)+'. ':'')+(extra?'Erstattungsüberschuss im Ergebnis +'+money(extra)+'. ':'')
 fixedPanel()
-drawSavings(total,annual?reports.flatMap(r=>r.rows):rows)
+drawSavings(total,annual?reports.flatMap(r=>r.rows):rows,reports.some(m=>m.rows.some(r=>r.c===etf&&r.v<0)))
 if(annual){
  drawYear(reports)
  if(category!==etf)return

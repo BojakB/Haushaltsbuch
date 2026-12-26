@@ -78,7 +78,13 @@ function recoverBatch(){
  if(!undoState||appStore.monatsblick!==undoState.after){alert('Daten inzwischen geändert. Wiederherstellung abgebrochen.');return}
  if(commitRows(JSON.parse(undoState.before))){undoState=null;importsPanel()}
 }
+function isCongstar(r){
+ if(r.v>=0||r.c!==8)return false
+ const purpose=r.key?JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]:''
+ return /\bcong[\s-]*star\b/i.test(r.name+' '+(purpose||''))
+}
 function fixedKey(r){
+ if(isCongstar(r))return JSON.stringify([r.a,'congstar',8])
  if(r.v>=0||[5,15].includes(r.c))return null
  const merchant=merchantOf(r)
  const name=(merchant??r.name).trim().toLowerCase().replace(/\s+/g,' ')
@@ -87,11 +93,24 @@ function fixedKey(r){
 }
 function monthNumber(r){return Number(r.d.slice(0,4))*12+Number(r.d.slice(5,7))}
 function fixedList(){
- const rows=data.filter(r=>!r.excluded&&r.a===filter&&fixedKey(r)&&r.d.slice(0,7)<=month())
+ const rows=data.filter(r=>!r.excluded&&r.a===filter&&fixedKey(r)&&(isCongstar(r)||r.d.slice(0,7)<=month()))
  const results=[]
  for(const group of buckets(rows,fixedKey)){
   group.sort((a,b)=>b.d.localeCompare(a.d))
   const months=buckets(group,monthNumber)
+  if(isCongstar(group[0])){
+   const past=months.filter(payments=>payments[0].d.slice(0,7)<=month())
+   if(!past.length)continue
+   const decision=group.find(r=>typeof r.fixed==='boolean')?.fixed
+   if(decision===undefined&&(months.length<3||!past[0][0].d.startsWith(month())))continue
+   const runs=[]
+   for(const payments of past){
+    if(runs.length&&monthNumber(runs.at(-1)[0])-monthNumber(payments[0])!==1)break
+    runs.push(payments)
+   }
+   results.push({group,decision,latest:runs[0][0],recent:runs.flat(),runs})
+   continue
+  }
   const recent=[]
   for(const payments of months){
    if(payments.length!==1)break
@@ -120,21 +139,86 @@ function decideFixed(i,choice){
  const records=new Set(item.group)
  commitRows(data.map(r=>records.has(r)?{...r,fixed:choice}:r))
 }
+function fixedShares(){
+ const groups=new Map(),shares=new Map()
+ for(const r of data){
+  if(r.excluded||r.a!==filter)continue
+  const c=r.v<0?r.c:refundModes.indexOf(treatment(r))
+  if(c<0||c===etf)continue
+  const key=r.d.slice(0,7)+'/'+c
+  if(!groups.has(key))groups.set(key,{charges:[],credits:[]})
+  const group=groups.get(key)
+  if(r.v<0){
+   group.charges.push(r)
+   shares.set(r,{net:-r.v,credits:[]})
+  }else group.credits.push(r)
+ }
+ const normalize=s=>s.toLowerCase().replace(/[^a-z0-9äöüß]/g,'')
+ for(const {charges,credits} of groups.values()){
+  for(const credit of credits){
+   const purpose=credit.key?JSON.parse(credit.key.slice(0,credit.key.lastIndexOf('#')))[4]:''
+   const text=normalize(purpose||'')
+   let candidates=charges
+   if(charges.length>1){
+    const named=charges.filter(r=>{
+     if(text.includes('congstar')&&isCongstar(r))return true
+     const name=normalize(merchantOf(r)||r.name)
+     return (name.length>=4&&text.includes(name))||['congstar','wellhub'].some(n=>name.includes(n)&&text.includes(n))
+    })
+    if(named.length)candidates=named
+    if(!fixedKey(candidates[0])||new Set(candidates.map(fixedKey)).size!==1){
+     for(const r of charges)shares.get(r).uncertain=true
+     continue
+    }
+   }
+   let left=credit.v
+   for(const r of candidates){
+    const share=shares.get(r)
+    const amount=Math.min(left,share.net)
+    if(amount>0)share.credits.push({credit,amount})
+    share.net-=amount
+    left-=amount
+    if(!left)break
+   }
+  }
+ }
+ return shares
+}
+function fixedHistory(recent,shares){
+ return '<div class="ledger">'+recent.map(row=>{
+  const share=shares.get(row)
+  return '<div><small>'+row.d.split('-').reverse().join('.')+'</small><span class=row>Abbuchung<b>'+money(-row.v)+'</b></span>'+purposeText(row)+
+   share.credits.map(({credit,amount})=>'<span class=row><small>Erstattung · '+credit.d.split('-').reverse().join('.')+'</small><b style="color:#157049">−'+money(amount)+'</b></span>').join('')+
+   (share.uncertain?'<small>Erstattung nicht eindeutig zuordenbar</small>':'')+
+   '<span class=row>Eigenanteil<b>'+money(share.net)+'</b></span></div>'
+ }).join('')+'</div>'
+}
 function fixedPanel(){
  const box=document.getElementById('fixedBox')
  box.hidden=annual||incomeOnly
  if(box.hidden)return
  const list=fixedList()
  const current=list.filter(item=>item.decision===true&&item.latest.d.startsWith(month()))
- const sum=current.reduce((s,item)=>s-item.latest.v,0)
+ const shares=fixedShares()
+ const charges=item=>item.runs?.[0]||[item.latest]
+ const total=rows=>rows.reduce((s,r)=>s+shares.get(r).net,0)
+ const sum=total(current.flatMap(charges))
+ const uncertain=current.flatMap(charges).some(r=>shares.get(r).uncertain)
  const pending=list.filter(x=>x.decision===undefined).length
  const expanded=box.querySelector('details')?.open
  function card(item){
-  const {latest:r,recent,delta,decision}=item,i=list.indexOf(item)
-  return '<div class=item><div class=row><b>'+titleOf(r)+'</b><b>'+money(-r.v)+'</b></div><small>'+cats[r.c]+' · '+recent.length+' Monate in Folge</small>'+
+  const {latest:r,recent,decision}=item,i=list.indexOf(item)
+   const rows=charges(item),net=total(rows),gross=rows.reduce((s,x)=>s-x.v,0)
+   const uncertain=rows.some(x=>shares.get(x).uncertain)
+   const previous=item.runs?item.runs[1]:recent.slice(1,2)
+   const delta=previous?.length?net-total(previous):0
+  return '<div class=item><div class=row><b>'+titleOf(r)+'</b><b>'+money(net)+'</b></div>'+
+    (net < gross?'<small>'+money(gross)+' − '+money(gross-net)+' erstattet</small><br>':'')+
+    (uncertain?'<p>Erstattung nicht eindeutig zuordenbar.</p>':'')+
+    '<small>'+cats[r.c]+' · '+(item.runs?.length||recent.length)+' Monate in Folge</small>'+
    (!r.d.startsWith(month())?'<p>Zuletzt gebucht im '+r.d.slice(5,7)+'/'+r.d.slice(0,4)+'</p>':'')+
    (delta?'<p>'+money(Math.abs(delta))+(delta>0?' mehr':' weniger')+' als im Vormonat</p>':'')+
-   '<details><summary>Verlauf anzeigen</summary>'+ledger(recent)+'</details><div class=row>'+
+   '<details><summary>Verlauf anzeigen</summary>'+fixedHistory(recent,shares)+'</details><div class=row>'+
    (decision===true?'':'<button class=active onclick="decideFixed('+i+',true)">Als Fixkosten bestätigen</button>')+
    (decision===false?'':'<button onclick="decideFixed('+i+',false)">Keine Fixkosten</button>')+'</div></div>'
  }
@@ -144,8 +228,8 @@ function fixedPanel(){
   return '<h3>'+title+'</h3>'+items.map(card).join('')
  }
  const rejected=list.filter(x=>x.decision===false)
- box.innerHTML='<details '+(expanded?'open':'')+'><summary><span class=row><b>Fixkosten</b><bdi>'+money(sum)+'</bdi></span><small>'+current.length+' bestätigt im Monat'+(pending?' · '+pending+' zur Prüfung':'')+'</small></summary>'+
- '<p>Bestätigte Abbuchungen vor Erstattungen. Bereits in den Ausgaben enthalten.</p>'+
+ box.innerHTML='<details '+(expanded?'open':'')+'><summary><span class=row><b>Fixkosten</b><bdi>'+money(sum)+'</bdi></span><small>'+current.length+' bestätigt · Eigenanteil'+(pending?' · '+pending+' zur Prüfung':'')+'</small></summary>'+
+ (uncertain?'<p>Unklare Erstattungen sind hier noch nicht abgezogen.</p>':'')+
  section(undefined,'Vorschläge')+section(true,'Bestätigt')+
  (rejected.length?'<details><summary>Abgelehnt ('+rejected.length+')</summary>'+rejected.map(card).join('')+'</details>':'')+
  '<small>Vorschläge ab drei Monaten mit je einer ähnlichen Zahlung beim selben Empfänger.</small></details>'
