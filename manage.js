@@ -30,7 +30,8 @@ function sampleImport(which){
  const transfer=new DataTransfer()
  transfer.items.add(new File([csv],'Beispiel-'+which+'.csv',{type:'text/csv'}))
  file.files=transfer.files
- sampleFile=file.files[0]
+ sampleFile=selectedFile=file.files[0]
+ document.getElementById('chosen').textContent=sampleFile.name
  manager.close()
  box.showModal()
  account.value='0'
@@ -45,19 +46,19 @@ function importsPanel(){
   return '<article><div class=row><b>'+accounts[r.a]+'</b><small>'+label+'</small></div><p>'+days[0].split('-').reverse().join('.')+' – '+days.at(-1).split('-').reverse().join('.')+'</p><div class=row><span>'+group.length+' Buchungen</span><b>'+money(group.reduce((sum,x)=>sum+x.v,0))+'</b></div>'+
   (skipped?'<p>'+skipped+' bereits vorhandene Buchungen übersprungen</p>':'')+
   '<details><summary>Buchungen ansehen</summary>'+ledger(group)+'</details>'+
-  (legacy?'<small>Frühere Importe lassen sich nicht sicher trennen.</small>':'<button class=danger onclick="removeBatch('+i+')">Import rückgängig machen</button>')+'</article>'
+  (legacy?legacyControls(group,i):'<button class=danger onclick="removeBatch('+i+')">Import rückgängig machen</button>')+'</article>'
  }).join('')
  showPanel('Importverwaltung','<p>Beide Konten · Nach Importzeit sortiert. Der Betrag zeigt die Summe der neu übernommenen Buchungen.</p>'+
  (undoState?'<button onclick="recoverBatch()">Letzte Rücknahme widerrufen</button><p>Verfügbar bis zur nächsten Änderung oder zum Neuladen.</p>':'')+
  (demo||data.every(r=>r.sample)?'<article><b>Mit Beispieldaten testen</b><p>Beide Dateien nacheinander für Privat übernehmen. Der Februar überschneidet sich. Im März erscheint der Fixkostenvorschlag. Entferne beide Testimporte vor dem ersten echten Import.</p><div class=row><button onclick="sampleImport(1)">1 · Jan–Feb</button><button onclick="sampleImport(2)">2 · Feb–Mär</button></div></article>':'')+
  (demo?'<p>Beispieldaten · Noch keine eigenen Importe.</p>':html||'<p>Keine Importe vorhanden.</p>'))
 }
-function commitRows(next){
+function commitRows(next,keepFilter=false){
  try{
   storeValue('monatsblick',JSON.stringify(next))
  }catch{alert('Speichern fehlgeschlagen. Daten unverändert.');return false}
  data=next
- category=null
+ if(!keepFilter)category=null
  render()
  return true
 }
@@ -86,7 +87,7 @@ function fixedKey(r){
 }
 function monthNumber(r){return Number(r.d.slice(0,4))*12+Number(r.d.slice(5,7))}
 function fixedList(){
- const rows=data.filter(r=>r.a===filter&&fixedKey(r)&&r.d.slice(0,7)<=month())
+ const rows=data.filter(r=>!r.excluded&&r.a===filter&&fixedKey(r)&&r.d.slice(0,7)<=month())
  const results=[]
  for(const group of buckets(rows,fixedKey)){
   group.sort((a,b)=>b.d.localeCompare(a.d))
@@ -117,28 +118,59 @@ function decideFixed(i,choice){
  const item=fixedList()[i]
  if(!item||demo)return
  const records=new Set(item.group)
- if(commitRows(data.map(r=>records.has(r)?{...r,fixed:choice}:r)))fixedPanel()
+ commitRows(data.map(r=>records.has(r)?{...r,fixed:choice}:r))
 }
 function fixedPanel(){
+ const box=document.getElementById('fixedBox')
+ box.hidden=annual||incomeOnly
+ if(box.hidden)return
  const list=fixedList()
  const current=list.filter(item=>item.decision===true&&item.latest.d.startsWith(month()))
  const sum=current.reduce((s,item)=>s-item.latest.v,0)
- let html='<p>'+accounts[filter]+' · '+date.toLocaleDateString('de-DE',{month:'long',year:'numeric'})+'</p><article><small>Bestätigte Abbuchungen im gewählten Monat</small><strong class=num>'+money(sum)+'</strong><small>Vor Erstattungen · Bereits in den Ausgaben berücksichtigt</small></article>'+
- '<p>Vorschläge ab drei aufeinanderfolgenden Monaten mit je einer ähnlichen Abbuchung beim selben Empfänger. Erkannt werden monatliche Zahlungen. Die Bestätigung verändert deine Bilanz nicht.</p>'
- function section(state,label){
-  const items=list.filter(item=>item.decision===state)
-  if(!items.length)return ''
-  return '<h3>'+label+' · '+items.length+'</h3>'+items.map(item=>{
-   const {latest:r,recent,delta}=item,i=list.indexOf(item)
-   return '<article><div class=row><b>'+titleOf(r)+'</b><b>'+money(-r.v)+'</b></div><p>'+cats[r.c]+' · '+recent.length+' Monate in Folge</p>'+
-    (!r.d.startsWith(month())?'<p>Zuletzt gebucht im '+r.d.slice(5,7)+'/'+r.d.slice(0,4)+'</p>':'')+
-    (delta?'<p class=hint>'+money(Math.abs(delta))+(delta>0?' mehr':' weniger')+' als im vorherigen Buchungsmonat</p>':'')+
-    '<details><summary>Verlauf anzeigen</summary>'+ledger(recent)+'</details><div class=row>'+
-    (state===true?'':'<button class=active onclick="decideFixed('+i+',true)">Bestätigen</button>')+
-    (state===false?'':'<button onclick="decideFixed('+i+',false)">Keine Fixkosten</button>')+'</div></article>'
-  }).join('')
+ const pending=list.filter(x=>x.decision===undefined).length
+ const expanded=box.querySelector('details')?.open
+ function card(item){
+  const {latest:r,recent,delta,decision}=item,i=list.indexOf(item)
+  return '<div class=item><div class=row><b>'+titleOf(r)+'</b><b>'+money(-r.v)+'</b></div><small>'+cats[r.c]+' · '+recent.length+' Monate in Folge</small>'+
+   (!r.d.startsWith(month())?'<p>Zuletzt gebucht im '+r.d.slice(5,7)+'/'+r.d.slice(0,4)+'</p>':'')+
+   (delta?'<p>'+money(Math.abs(delta))+(delta>0?' mehr':' weniger')+' als im Vormonat</p>':'')+
+   '<details><summary>Verlauf anzeigen</summary>'+ledger(recent)+'</details><div class=row>'+
+   (decision===true?'':'<button class=active onclick="decideFixed('+i+',true)">Als Fixkosten bestätigen</button>')+
+   (decision===false?'':'<button onclick="decideFixed('+i+',false)">Keine Fixkosten</button>')+'</div></div>'
  }
- html+=section(undefined,'Zur Prüfung')+section(true,'Bestätigt')+section(false,'Ausgeschlossen')
- if(!list.length)html+='<article>Keine passenden Reihen gefunden.<p>Importiere mehrere Monate und wähle den letzten Monat im Zeitraum aus.</p></article>'
- showPanel('Fixkosten',html)
+ const section=(state,title)=>{
+  const items=list.filter(x=>x.decision===state)
+  if(!items.length)return ''
+  return '<h3>'+title+'</h3>'+items.map(card).join('')
+ }
+ const rejected=list.filter(x=>x.decision===false)
+ box.innerHTML='<details '+(expanded?'open':'')+'><summary><span class=row><b>Fixkosten</b><bdi>'+money(sum)+'</bdi></span><small>'+current.length+' bestätigt im Monat'+(pending?' · '+pending+' zur Prüfung':'')+'</small></summary>'+
+ '<p>Bestätigte Abbuchungen vor Erstattungen. Bereits in den Ausgaben enthalten.</p>'+
+ section(undefined,'Vorschläge')+section(true,'Bestätigt')+
+ (rejected.length?'<details><summary>Abgelehnt ('+rejected.length+')</summary>'+rejected.map(card).join('')+'</details>':'')+
+ '<small>Vorschläge ab drei Monaten mit je einer ähnlichen Zahlung beim selben Empfänger.</small></details>'
 }
+function legacyControls(group,i){
+ const list=buckets(group,r=>r.d.slice(0,7)).sort((a,b)=>b[0].d.localeCompare(a[0].d))
+ return '<details><summary>Monate aus Altbestand entfernen</summary><p>Es zählt das Buchungsdatum der Bank, auch bei verschobenem Gehalt oder ETF. Bitte vorher ein Backup erstellen.</p>'+
+ list.map(rows=>{
+  const key=rows[0].d.slice(0,7)
+  const label=new Date(key+'-01T12:00').toLocaleDateString('de-DE',{month:'long',year:'numeric'})
+  return '<label class=monthChoice><input type=checkbox value="'+key+'">'+label+' · '+rows.length+' Buchungen</label>'
+ }).join('')+'<button class=danger onclick="removeLegacy(this,'+i+')">Auswahl entfernen</button></details>'
+}
+function removeLegacy(btn,i){
+ const group=batches()[i]
+ if(!group||group[0].batch)return
+ const months=[...btn.closest('details').querySelectorAll('input:checked')].map(x=>x.value)
+ if(!months.length)return alert('Bitte mindestens einen Monat auswählen.')
+ const removed=new Set(group.filter(r=>months.includes(r.d.slice(0,7))))
+ const before=appStore.monatsblick
+ if(!confirm(accounts[group[0].a]+' · '+months.join(', ')+' · '+removed.size+' ältere Buchungen samt manuellen Änderungen entfernen? Andere Konten und neuere Importe bleiben erhalten.'))return
+ if(commitRows(data.filter(r=>!removed.has(r)))){
+  undoState={before,after:appStore.monatsblick}
+  importsPanel()
+ }
+}
+
+render()

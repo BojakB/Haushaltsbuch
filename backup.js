@@ -6,6 +6,15 @@ const owned=k=>/^(salaryRule|monatsblick|novemberBackup|novemberRestored|investe
 function snapshot(){
  return Object.fromEntries(Object.keys(storage).filter(owned).map(k=>[k,storage.getItem(k)]))
 }
+el('restartBook').onclick=()=>{
+ if(!confirm('Beide Konten auf diesem Gerät vollständig zurücksetzen? Nur mit einer exportierten Sicherung lassen sich die Daten wiederherstellen.'))return
+ try{
+  replace({})
+  storage.removeItem('savedAt')
+  storage.removeItem('lastExport')
+  location.reload()
+ }catch{alert('Zurücksetzen fehlgeschlagen. Bitte den Speicher prüfen.')}
+}
 function validate(obj){
  if(!obj||!Object.hasOwn(obj,'monatsblick'))throw Error()
  for(const [k,v] of Object.entries(obj)){
