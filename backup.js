@@ -1,8 +1,8 @@
 'use strict';
 (()=>{
 const el=id=>document.getElementById(id)
-const storage=localStorage
-const owned=k=>/^(monatsblick|novemberBackup|novemberRestored|invested\.[01]\.\d{4}\.\d{1,2}|dkb\.[\d.]+)$/.test(k)
+const storage=appStore
+const owned=k=>/^(salaryRule|monatsblick|novemberBackup|novemberRestored|invested\.[01]\.\d{4}\.\d{1,2}|dkb\.[\d.]+)$/.test(k)
 function snapshot(){
  return Object.fromEntries(Object.keys(storage).filter(owned).map(k=>[k,storage.getItem(k)]))
 }
@@ -18,7 +18,7 @@ function validate(obj){
     signature(r)
     if(!/^\d{4}-\d{2}$/.test(budgetMonth(r)))throw Error()
    }
-  }else if(k.startsWith('dkb.')?!/^[01]$/.test(v):k.startsWith('invested.')?!/^\d+$/.test(v):v!=='yes')throw Error()
+  }else if(k==='salaryRule'?!['next','current','manual'].includes(v):k.startsWith('dkb.')?!/^[01]$/.test(v):k.startsWith('invested.')?!/^\d+$/.test(v):v!=='yes')throw Error()
  }
  return JSON.parse(obj.monatsblick).length
 }
@@ -45,7 +45,7 @@ async function decrypt(blob,password){
 }
 const prefs=el('prefs'),link=el('downloadFile'),pass=el('secret'),repeat=el('repeatSecret'),msg=el('feedback')
 function remind(){
- el('reminder').textContent=demo?'Beispieldaten':Date.now()-Number(storage.lastExport||0)>2592000000?'Backup empfohlen':'Nur auf diesem Gerät'
+ el('reminder').textContent=!storage.monatsblick?'Noch keine Buchungen':Date.now()-Number(storage.lastExport||0)>2592000000?'Backup empfohlen':'Nur auf diesem Gerät'
 }
 remind()
 function when(t){
@@ -64,7 +64,7 @@ function refreshTimes(){
 setInterval(()=>{if(prefs.open)refreshTimes()},30000)
 window.openSettings=()=>{
  refreshTimes()
- el('info').textContent=storage.monatsblick?JSON.parse(storage.monatsblick).length+' Buchungen auf diesem Gerät':'Beispieldaten · Importiere eine CSV oder stelle ein Backup wieder her.'
+ el('info').textContent=storage.monatsblick?JSON.parse(storage.monatsblick).length+' Buchungen auf diesem Gerät':'Importiere eine CSV oder stelle ein Backup wieder her.'
  el('exportFile').disabled=!storage.monatsblick
  prefs.showModal()
 }

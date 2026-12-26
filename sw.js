@@ -1,7 +1,7 @@
 const root=self.registration.scope
 const prefix='haushalt-'+root
-const cacheName=prefix+'24'
-const paths=['./','logo.png','icon-180.png','icon-192.png','icon-512.png','app.webmanifest','backup.js']
+const cacheName=prefix+'25'
+const paths=['./','logo.png','icon-180.png','icon-192.png','icon-512.png','app.webmanifest','backup.js','manage.js']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  await cache.addAll(paths.map(p=>new Request(new URL(p,root),{cache:'reload'})))
