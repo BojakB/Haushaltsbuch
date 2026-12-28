@@ -1,6 +1,6 @@
 const root=self.registration.scope
 const prefix='haushalt-'+root
-const cacheName=prefix+'27'
+const cacheName=prefix+'28'
 const paths=['./','logo.png','icon-180.png','icon-192.png','icon-512.png','app.webmanifest','backup.js','manage.js']
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
