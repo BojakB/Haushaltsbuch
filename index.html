@@ -154,7 +154,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Wähle eine eigene Sicherung aus. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><label hidden id=legacyPassword>Passwort der älteren Sicherung<input type=password id=secret autocomplete=off></label><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, Anlagebeträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 49</h3><p>Beim Löschen einer Kategorie ist „Zu prüfen“ als Ziel verfügbar. Eigene Kategorien umbenennen oder löschen. Neue Kategorien Hobby und Haushalt. Monatsergebnisse vor den Jahresausgaben. Eigene Kategorien unter Einstellungen hinzufügen. Interaktives Jahresdiagramm für Ausgaben nach Kategorie. Erstattungsüberschüsse erscheinen mit Pluszeichen in der Ausgabenübersicht. Rücküberweisungen reduzieren das Guthaben bei Trade Republic und zählen nicht als Einnahmen.</p>
+<h3>Version 50</h3><p>Für Eingänge gibt es jetzt die Kategorie „Rücküberweisung Trade Republic“. Bisherige Umbuchungen bleiben bilanzneutral. Für andere interne Transfers kannst du „Nicht werten“ wählen.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -324,12 +324,13 @@ function treatment(r){
  if(r.v<=0)return ''
  if(r.mode===refundModes[5])return 'normal'
  if(r.mode)return r.mode
- if((r.c===5||(!r.manual&&!r.learned))&&r.key){
+ if(r.c===5)return 'normal'
+ if(r.c===etf)return refundModes[etf]
+ if(!r.manual&&!r.learned&&r.key){
   const memo=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
   const bank=/\btrade[\s.-]*republic\b/i
-  if(bank.test(r.name)||bank.test(memo)&&(r.c===5||/\b(?:rücküberweisung|rueckueberweisung|auszahlung|umbuchung|payout)\b/i.test(memo)))return refundModes[etf]
+  if(bank.test(r.name)||bank.test(memo)&&/\b(?:rücküberweisung|rueckueberweisung|auszahlung|umbuchung|payout)\b/i.test(memo))return refundModes[etf]
  }
- if(r.c===5)return 'normal'
  if(r.a!==0||r.learned||r.manual||!r.key)return 'normal'
  const purpose=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
  if(+r.d.slice(8)>=20&&(/gehalt|lohn|bez[uü]ge/i.test(r.bookingText||'')||/\b(bezuege|bezüge|gehalt|lohn|gehaltszahlung|dienstbezüge)\b/i.test(purpose)))return salaryRule.value==='next'?'salary':salaryRule.value==='current'?'salaryCurrent':'normal'
@@ -366,11 +367,11 @@ function budgetMonth(r){
 const refundModes=cats.map((_,i)=>i===8?'refund':'refund-'+i)
 function categoryMenu(r){
  const refund=refundModes.indexOf(treatment(r))
- const label=i=>r.v>0&&i===4?(treatment(r).startsWith('salary')?'Gehalt':'Eingang'):cats[i]
- const selected=refund===etf||r.mode===refundModes[5]?5:r.c
+ const label=i=>r.v>0&&i===etf?'Rücküberweisung Trade Republic':r.v>0&&i===4?(treatment(r).startsWith('salary')?'Gehalt':'Eingang'):cats[i]
+ const selected=refund===etf?etf:r.mode===refundModes[5]?5:r.c
  const options=r.pendingRefund?'<option value="restore">Erstattung · Zu prüfen</option>':refund>=0&&refund!==etf?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
  ((needsReview(r)||r.pendingCategory)?'<option value="restore" '+(r.excluded?'':'disabled selected')+'>Zu prüfen</option>':'')+
- cats.map((_,i)=>r.v>0&&i===etf?'':'<option value="'+i+'" '+(selected===i&&!needsReview(r)&&!r.pendingCategory?'selected':'')+'>'+esc(label(i))+'</option>').join('')
+ cats.map((_,i)=>i===5&&selected!==5?'':'<option value="'+i+'" '+(selected===i&&!needsReview(r)&&!r.pendingCategory?'selected':'')+'>'+esc(label(i))+'</option>').join('')
  return '<select aria-label="Kategorie" onchange="changeCategory('+data.indexOf(r)+',this.value)">'+options+'<option value="exclude" '+(r.excluded?'selected':'')+'>Nicht werten</option></select>'
 }
 function changeCategory(index,value){
@@ -400,6 +401,13 @@ function changeCategory(index,value){
    if(!commitRows(learnLater(data.map(r=>chosen.has(r)?{...r,pendingCategory:false,c:+value,manual:true,changedAt,singleOnly:choice==='one'}:r)),true))render()
   }
   dialog.showModal()
+  return
+ }
+ if(row.v>0&&value===String(etf)){
+  // A blank reference and the same sender do not identify future payouts.
+  const payout={...row,c:etf,manual:true,singleOnly:true,excluded:false,changedAt:Date.now()}
+  for(const key of ['mode','inferredMode','learned','pendingCategory','pendingRefund','duplicateSkipped'])delete payout[key]
+  if(!commitRows(data.map(r=>r===row?payout:r)))render()
   return
  }
  const next={...row,excluded:value==='exclude'}
@@ -794,7 +802,7 @@ function learnedInfo(rows){
 function applyCategories(incoming,history){
  const rules=new Map()
  for(const row of history){
-  if(row.singleOnly||row.excluded||!row.manual||!row.key)continue
+  if(row.c===5||row.singleOnly||row.excluded||!row.manual||!row.key||(row.v>0&&row.c===etf))continue
   const key=categoryKey(row)
   if(!key)continue
   const previous=rules.get(key),time=row.changedAt||0
