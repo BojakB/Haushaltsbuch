@@ -61,6 +61,12 @@ nav button.active{background:#103f30}
 #savings .amountLine{padding:10px 0;border-top:1px solid #c7d9c5}#savings label{margin:0}#savings #amount{text-align:right;width:115px;font:600 16px system-ui;padding:8px;border:1px solid #93ad98;border-radius:9px}#amount[aria-invalid=true]{outline:2px solid #ae3043}
 #savings button{cursor:pointer;padding:14px 0 4px;font-weight:650;border-top:1px solid #c7d9c5;margin-top:12px}
 #savings button{width:100%;background:transparent;text-align:left}#savings button[aria-pressed=true]{color:#126145}
+#box{max-height:88dvh;overflow:auto}
+#box [hidden]{display:none}
+#pdfPreview article{padding:12px;background:#f4f6ef;margin-bottom:12px;overflow-wrap:anywhere}
+#pdfPreview select,#pdfSave{width:100%;margin-top:8px;font-size:16px}
+#pdfPreview summary{padding:8px 0}
+#pdfMessage{white-space:pre-line}
 </style>
 <header><img width="46" src="logo.png" alt=""><div><span>Haushaltsbuch</span> Birkenstock</div><button onclick="box.showModal()">＋ Import</button></header>
 <style>
@@ -111,7 +117,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Passwort oben eingeben und eine Sicherung wählen. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, ETF-Beträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 31</h3><p>Sparkassen-Import mit Cent-Vorschau, Korrektur und verbesserter Kategorieerkennung.</p>
+<h3>Version 34</h3><p>CSV und PDF gemeinsam auswählen. Die App erkennt das Format automatisch.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -126,8 +132,12 @@ nav button.active{background:#103f30}
 <button value="all" id="scopeAll" class="active"></button>
 <button value="cancel">Abbrechen</button>
 </form></dialog>
-<dialog id=box><div class=row><b>CSV-Import · DKB & Sparkasse</b><button onclick="box.close()">✕</button></div><p>Wähle die CSV-Datei aus „Dateien“. Sie wird nur in diesem Browser verarbeitet.</p>
-<input id=file type=file aria-label="CSV-Datei auswählen"><p id="chosen"></p><p id=recognition></p><select id=account aria-label="Konto"><option value="">Konto auswählen …</option><option value=0>Privatkonto</option><option value=1>Gemeinschaftskonto</option></select><div id=scaleBox hidden><label>Beträge ohne Komma<select id=scaleChoice><option value="cent">Cent</option><option value="eur">Euro</option></select></label><p id=scaleExample></p></div><p id=statusText></p><button class=active id=save disabled>Übernehmen</button><button class="history" onclick="box.close();importsPanel()">Importverwaltung öffnen →</button></dialog>
+<dialog id=box><div class=row><b>Import · DKB & Sparkasse</b><button onclick="box.close()">✕</button></div><p>Wähle eine oder mehrere Dateien. CSV und PDF werden automatisch erkannt und nur auf diesem Gerät verarbeitet.</p>
+<input id=file type=file multiple aria-label="CSV- oder PDF-Dateien auswählen">
+<small>Für die Sparkasse bitte PDF-Kontoauszüge aus dem Postfach verwenden.</small>
+<div id=pdfPane hidden>
+<p id=pdfMessage role=status></p><div id=pdfPreview></div>
+<button id=pdfSave class=active disabled>Übernehmen</button></div><div id=csvPane hidden><p id="chosen"></p><p id=recognition></p><select id=account aria-label="Konto"><option value="">Konto auswählen …</option><option value=0>Privatkonto</option><option value=1>Gemeinschaftskonto</option></select><div id=scaleBox hidden><label>Beträge ohne Komma<select id=scaleChoice><option value="cent">Cent</option><option value="eur">Euro</option></select></label><p id=scaleExample></p></div><p id=statusText></p><button class=active id=save disabled>Übernehmen</button></div><button class="history" onclick="box.close();importsPanel()">Importverwaltung öffnen →</button></dialog>
 <dialog id="updatePrompt"><h2>Vor dem Update sichern?</h2><p id="ageNotice"></p><p>Erstelle vor der Installation ein aktuelles Backup und sichere es in „Dateien“.</p>
 <form method="dialog"><button class="active" value="backup">Zum Backup</button> <button value="install">Jetzt installieren</button><button value="cancel">Abbrechen</button></form></dialog>
 <script>
@@ -320,6 +330,7 @@ function changeCategory(index,value){
   return
  }
  const next={...row,excluded:value==='exclude'}
+ delete next.duplicateSkipped
  if(!next.excluded&&value!=='restore'&&!(row.excluded&&+value===row.c&&!needsReview(row))){
   Object.assign(next,{c:+value,manual:true,changedAt:Date.now()})
  }
@@ -539,7 +550,7 @@ groups.innerHTML='<h2>Wofür ging das Geld raus?</h2>'+(ids.length?
  (out?'<div class=bar>'+ids.map(i=>'<div style="background:'+colors[i]+';width:'+100*sums[i]/out+'%"></div>').join('')+'</div>':'')+
  ids.map(i=>'<button class="row line" aria-pressed="'+(category===i)+'" onclick="pickCategory('+i+')"><span><i style="background:'+colors[i]+'"></i>'+(i===reviewIndex?'Zu prüfen ('+reviewRows.length+')':cats[i])+'</span><b>'+money(sums[i])+' ›</b></button>').join(''):'Keine Ausgänge')
 }
-if(!annual)rows=months[date.getMonth()].slice().sort((a,b)=>b.d.localeCompare(a.d))
+if(!annual)rows=months[date.getMonth()].filter(r=>!r.duplicateSkipped).sort((a,b)=>b.d.localeCompare(a.d))
 const credits=incomeOnly?rows.filter(r=>refundModes.includes(treatment(r))):[]
 if(incomeOnly)rows=rows.filter(isIncome)
 else if(category===null)rows=rows.filter(r=>!isIncome(r))
@@ -556,7 +567,7 @@ function renderItems(rows){
 function fail(message){throw new Error(message)}
 function parse(s,meta={}){
 s=s.replace(/\r\n?/g,'\n')
-if(/^%PDF|^PK/.test(s))fail('Bitte den CSV-Export wählen. PDF und Excel werden nicht unterstützt.')
+if(/^%PDF|^PK/.test(s))fail('Bitte den CSV-Export wählen. Excel wird nicht unterstützt.')
 const dates=/^(buchungs?\s*(tag|datum)|datum|umsatzdatum)$/i
 let header=s.split('\n').find(line=>line.split(/[;,\t]/).some(x=>dates.test(x.replaceAll('"','').trim())))
 if(!header)fail('Keine Spalte für das Buchungsdatum gefunden. Bitte den Umsatzexport als CSV wählen.')
@@ -641,10 +652,11 @@ function fresh(incoming,existing){
   const id=signature(r)
   if(known[1-r.a].has(id))matches[r.a].add(id)
  }
- return incoming.filter(r=>{
+ const candidates=incoming.filter(r=>{
   const id=signature(r)
   return !known[r.a].has(id)&&!(matches[r.a].size>=3&&matches[r.a].has(id))
  })
+ return filterFormats(incoming,candidates,existing)
 }
 let pending=[],version=0,skippedCount=0,sampleFile=null
 let identity=''
@@ -706,8 +718,9 @@ box.addEventListener('close',()=>{
  file.value=''
  version++
 })
-file.onchange=account.onchange=loadCSV
+account.onchange=loadCSV
 async function loadCSV(event){
+document.getElementById('csvPane').hidden=false
 const newFile=event.target===file
 overlap=0
 repairs=new Map()
@@ -759,6 +772,10 @@ pending=fresh(incoming,demo?[]:data.map(r=>repairs.get(r)||r)).sort((a,b)=>b.d.l
 skippedCount=incoming.length-pending.length
 if(!demo)applyCategories(pending,data)
 statusText.textContent=!pending.length?'Keine neuen gebuchten Umsätze. Prüfe Zeitraum und bereits importierte Buchungen.':pending.length+' neue Buchungen · Summe '+money(pending.reduce((n,r)=>n+r.v,0))
+if(meta.bank&&pending.length){
+ const count=duplicatePairs(pending).length
+ if(count)statusText.textContent+=' · '+count+' mögliche Doppelbuchungen. Nach dem Import unter Importverwaltung prüfen.'
+}
 if(incoming.length>pending.length)statusText.textContent=(incoming.length-pending.length)+' bereits vorhanden · '+(pending.length?statusText.textContent:'Import gesperrt.')
 if(meta.bank&&!demo){
  overlap=possibleOverlap(pending,data)
@@ -801,4 +818,4 @@ const added=pending.map((r,i)=>({...r,sample:sampleFile===selectedFile,batch,imp
 let next=(demo?[]:data).concat(added)
 try{storeValue('monatsblick',JSON.stringify(next))}catch{statusText.textContent='Speichern fehlgeschlagen. Bitte freien Browserspeicher prüfen.';return}
 data=next;demo=false;document.getElementById("reminder").textContent="Backup empfohlen";date=new Date(pending.map(r=>r.d.slice(0,7)).sort().pop()+'-01T12:00');date.setDate(1);category=null;filter=+account.value;render();box.close();selectedFile=null;file.value='';save.disabled=true;statusText.textContent=''}
-</script><script src="manage.js"></script><script src="backup.js"></script></html>
+</script><script src="manage.js"></script><script src="statements.js"></script><script src="backup.js"></script></html>

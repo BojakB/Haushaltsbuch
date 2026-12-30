@@ -38,17 +38,21 @@ function sampleImport(which){
  account.dispatchEvent(new Event('change'))
 }
 function importsPanel(){
+ const count=demo?0:duplicatePairs(data).length
+ const skippedPairs=data.filter(r=>r.duplicateSkipped).length
  const html=batches().map((group,i)=>{
   const r=group[0],legacy=!r.batch
   const days=group.map(x=>x.d).sort()
   const label=legacy?'Altbestand':new Date(r.imported).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'})
   const skipped=Number(r.skipped)||0
-  return '<article><div class=row><b>'+accounts[r.a]+'</b><small>'+label+'</small></div><p>'+days[0].split('-').reverse().join('.')+' – '+days.at(-1).split('-').reverse().join('.')+'</p><div class=row><span>'+group.length+' Buchungen</span><b>'+money(group.reduce((sum,x)=>sum+x.v,0))+'</b></div>'+
+  return '<article><div class=row><b>'+accounts[r.a]+'</b><small>'+label+'</small></div><p>'+days[0].split('-').reverse().join('.')+' – '+days.at(-1).split('-').reverse().join('.')+'</p><div class=row><span>'+group.length+' Buchungen</span><b>'+money(group.reduce((sum,x)=>sum+(x.excluded?0:x.v),0))+'</b></div>'+
   (skipped?'<p>'+skipped+' bereits vorhandene Buchungen übersprungen</p>':'')+
   '<details><summary>Buchungen ansehen</summary>'+ledger(group)+'</details>'+
   (legacy?legacyControls(group,i):'<button class=danger onclick="removeBatch('+i+')">Import rückgängig machen</button>')+'</article>'
  }).join('')
- showPanel('Importverwaltung','<p>Beide Konten · Nach Importzeit sortiert. Der Betrag zeigt die Summe der neu übernommenen Buchungen.</p>'+
+ showPanel('Importverwaltung','<p>Beide Konten · Nach Importzeit sortiert. Der Betrag zeigt die Summe der gewerteten Buchungen.</p>'+
+ (count?'<button class="active" onclick="duplicatePanel()">Doppelbuchungen prüfen ('+count+')</button>':'')+
+ (skippedPairs?'<button onclick="restorePairs()">Doppelprüfung rückgängig ('+skippedPairs+')</button>':'')+
  (undoState?'<button onclick="recoverBatch()">Letzte Rücknahme widerrufen</button><p>Verfügbar bis zur nächsten Änderung oder zum Neuladen.</p>':'')+
  (demo||data.every(r=>r.sample)?'<article><b>Mit Beispieldaten testen</b><p>Beide Dateien nacheinander für Privat übernehmen. Der Februar überschneidet sich. Im März erscheint der Fixkostenvorschlag. Entferne beide Testimporte vor dem ersten echten Import.</p><div class=row><button onclick="sampleImport(1)">1 · Jan–Feb</button><button onclick="sampleImport(2)">2 · Feb–Mär</button></div></article>':'')+
  (demo?'<p>Beispieldaten · Noch keine eigenen Importe.</p>':html||'<p>Keine Importe vorhanden.</p>'))
@@ -258,3 +262,75 @@ function removeLegacy(btn,i){
 }
 
 render()
+
+// Sparkasse records the same purchase time in several different formats.
+function purchaseMinute(r){
+ const p=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
+ let m=p.match(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d)/)
+ if(m)return m[1]+' '+m[2]
+ m=p.match(/^MO\s+\d+\s+(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)\d\d[CT]/i)
+ if(m)return '20'+m[3]+'-'+m[2]+'-'+m[1]+' '+m[4]+':'+m[5]
+ m=p.match(/^(\d\d)\.(\d\d)\/(\d\d)\.(\d\d)UHR/i)
+ return m?(+r.d.slice(0,4)-(m[2]==='12'&&r.d.slice(5,7)==='01'?1:0))+'-'+m[2]+'-'+m[1]+' '+m[3]+':'+m[4]:''
+}
+function duplicatePairs(rows){
+ const pairs=[],used=new Set()
+ const entries=rows.filter(r=>r.key&&r.bookingText&&r.v&&!r.excluded).map(r=>({
+  r,time:purchaseMinute(r),type:r.bookingText.trim(),day:Date.parse(r.d)/86400000
+ }))
+ // Require a unique counterpart in both directions. Never match two normal card payments.
+ function match(left,right,test,strong,reason){
+  const edges=[],counts=new Map()
+  for(const a of entries.filter(x=>!used.has(x)&&left(x))){
+   for(const b of entries){
+    if(used.has(b)||a===b||a.r.a!==b.r.a||a.r.v!==b.r.v||!right(b)||!test(a,b))continue
+    edges.push([a,b])
+    for(const x of [a,b])counts.set(x,(counts.get(x)||0)+1)
+   }
+  }
+  for(const [a,b] of edges){
+   if(counts.get(a)!==1||counts.get(b)!==1)continue
+   used.add(a);used.add(b)
+   const keepA=a.r.manual||(!b.r.manual&&(a.r.learned||(!b.r.learned&&needsReview(b.r)&&!needsReview(a.r))))
+   pairs.push({keep:keepA?a.r:b.r,drop:keepA?b.r:a.r,reason,checked:strong&&!(a.r.manual&&b.r.manual)})
+  }
+ }
+ const debit=x=>x.r.v<0&&x.type==='SONSTIGER EINZUG'
+ const card=x=>/^(?:(?:GIRO )?E-COM \(APPLE PAY\)|DIG\. KARTE \(APPLE PAY\)|KARTENZAHLUNG)$/.test(x.type)
+ const same=(a,b)=>a.time&&a.time===b.time&&Math.abs(a.day-b.day)<=10
+ match(debit,card,same,true,'Gleicher Betrag und Kaufzeitpunkt')
+ match(x=>x.type==='GELDAUTOMAT',x=>x.type==='BARGELDAUSZAHLUNG',same,true,'Gleicher Betrag und Abhebezeitpunkt')
+ match(debit,card,(a,b)=>Math.abs(a.day-b.day)<=5&&a.time&&a.time.slice(0,10)===b.time.slice(0,10),false,'Uhrzeiten weichen ab')
+ return pairs.sort((a,b)=>Number(a.checked)-Number(b.checked))
+}
+function duplicatePanel(){
+ const pairs=duplicatePairs(data)
+ if(!pairs.length)return importsPanel()
+ showPanel('Doppelbuchungen prüfen','<p>Nur eindeutige Paare mit gleicher Kaufminute sind vorausgewählt. Prüfe abweichende Uhrzeiten einzeln. Beide Zeilen bleiben gespeichert.</p><button onclick="importsPanel()">Zurück</button> <button class="active" id="applyPairs"></button>'+
+ pairs.map(({keep,drop,reason,checked},i)=>'<article><small>'+accounts[keep.a]+' · '+reason+'</small><h3>Weiter werten · '+esc(keep.bookingText)+'</h3>'+ledger([keep])+'<label class="monthChoice"><input type="checkbox" value="'+i+'" '+(checked?'checked':'')+'>Nicht werten · '+esc(drop.bookingText)+'</label>'+ledger([drop])+'</article>').join('')+'<button id="applyEnd"></button>')
+ manager.scrollTop=0
+ const selected=()=>Array.from(panel.querySelectorAll('input:checked'),el=>pairs[+el.value].drop)
+ const buttons=panel.querySelectorAll('#applyPairs,#applyEnd')
+ function update(){
+  const rows=selected()
+  for(const btn of buttons){
+   btn.disabled=!rows.length
+   btn.textContent=rows.length+' ausnehmen · '+money(rows.reduce((n,r)=>n-r.v,0))
+  }
+ }
+ for(const el of panel.querySelectorAll('input'))el.onchange=update
+ for(const btn of buttons)btn.onclick=()=>{
+  const skip=new Set(selected())
+  if(!skip.size||!confirm(skip.size+' Buchungen auf „Nicht werten“ setzen?'))return
+  if(commitRows(data.map(r=>skip.has(r)?{...r,excluded:true,duplicateSkipped:true}:r)))importsPanel()
+ }
+ update()
+}
+function restorePairs(){
+ if(confirm('Alle über die Doppelprüfung ausgenommenen Buchungen wieder werten?')&&commitRows(data.map(r=>{
+  if(!r.duplicateSkipped)return r
+  const next={...r,excluded:false}
+  delete next.duplicateSkipped
+  return next
+ })))importsPanel()
+}
