@@ -154,7 +154,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Wähle eine eigene Sicherung aus. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><label hidden id=legacyPassword>Passwort der älteren Sicherung<input type=password id=secret autocomplete=off></label><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, Anlagebeträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 50</h3><p>Für Eingänge gibt es jetzt die Kategorie „Rücküberweisung Trade Republic“. Bisherige Umbuchungen bleiben bilanzneutral. Für andere interne Transfers kannst du „Nicht werten“ wählen.</p>
+<h3>Version 51</h3><p>Die Importprüfung trennt beide Konten. Verkäufe werden besser von Erstattungen unterschieden. Bei Speicherfehlern bleibt die bisherige Verrechnung sichtbar.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -306,7 +306,15 @@ function storeValue(key,value){
  if(key==='monatsblick')baseline=value
  markSaved()
 }
-function persist(){if(!demo)storeValue('monatsblick',JSON.stringify(data));render()}
+function changeMode(index,mode){
+ const row={...data[index],mode}
+ delete row.inferredMode
+ delete row.pendingRefund
+ const next=data.slice()
+ next[index]=row
+ if(demo){data=next;render();return}
+ if(!commitRows(next,true))render()
+}
 let category=null
 let reviewIndex=cats.length
 colors[reviewIndex]='#e89b32'
@@ -334,8 +342,13 @@ function treatment(r){
  if(r.a!==0||r.learned||r.manual||!r.key)return 'normal'
  const purpose=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
  if(+r.d.slice(8)>=20&&(/gehalt|lohn|bez[uü]ge/i.test(r.bookingText||'')||/\b(bezuege|bezüge|gehalt|lohn|gehaltszahlung|dienstbezüge)\b/i.test(purpose)))return salaryRule.value==='next'?'salary':salaryRule.value==='current'?'salaryCurrent':'normal'
+ if(/\b(?:verkauf\w*|privatverkauf|kaufpreis|kleinanzeigen|ebay|gebraucht\w*)\b/i.test(purpose))return 'normal'
  if(/\bwell[\s-]*hub\b/i.test(purpose))return refundModes[9]
- if(/\b(cong[\s-]*star|internet|telefon)\b/i.test(purpose))return 'refund'
+ if(/\bcong[\s-]*star\b/i.test(purpose))return 'refund'
+ const telecom=/\b(?:internet|telefon)(?:rechnung|kosten|anteil)?\b/i
+ const contribution=/\b(?:(?:kosten|rück|teil)?erstattung|anteil|kostenanteil|rechnung|kosten|ausgleich|rückzahlung|beteiligung|(?:internet|telefon)(?:rechnung|kosten|anteil))\b/i
+ const recurring=/^\s*(?:internet|telefon)(?:[\s/+&,.-]+(?:und\s+)?(?:internet|telefon))?(?:\s+(?:für\s+)?(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|\d{1,2})[ ./-]*(?:20\d\d)?)?\s*$/i
+ if(telecom.test(purpose)&&(contribution.test(purpose)||recurring.test(purpose)))return 'refund'
  return 'normal'
 }
 function savingsMonth(r){
@@ -424,7 +437,7 @@ function changeCategory(index,value){
 }
 function modePicker(r){
  if(r.v<=0||treatment(r)===refundModes[etf])return ''
- return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;delete data['+data.indexOf(r)+'].pendingRefund;persist()">'+(r.pendingRefund?'<option disabled selected>Erstattung · Zu prüfen</option>':'')+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.flatMap((name,i)=>i===etf||i===5?[]:[[refundModes[i],'Erstattung · '+name]])].map(([v,label])=>'<option value="'+v+'" '+(!r.pendingRefund&&treatment(r)===v?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>'
+ return '<label>Verrechnung <select onchange="changeMode('+data.indexOf(r)+',this.value)">'+(r.pendingRefund?'<option disabled selected>Erstattung · Zu prüfen</option>':'')+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.flatMap((name,i)=>i===etf||i===5?[]:[[refundModes[i],'Erstattung · '+name]])].map(([v,label])=>'<option value="'+v+'" '+(!r.pendingRefund&&treatment(r)===v?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>'
 }
 let incomeOnly=false,annual=false
 function switchView(value){
@@ -819,15 +832,7 @@ function applyCategories(incoming,history){
 function fresh(incoming,existing){
  const known=[new Set(),new Set()]
  for(const r of existing)if(r.key)known[r.a].add(signature(r))
- const matches=[new Set(),new Set()]
- for(const r of incoming){
-  const id=signature(r)
-  if(known[1-r.a].has(id))matches[r.a].add(id)
- }
- const candidates=incoming.filter(r=>{
-  const id=signature(r)
-  return !known[r.a].has(id)&&!(matches[r.a].size>=3&&matches[r.a].has(id))
- })
+ const candidates=incoming.filter(r=>!known[r.a].has(signature(r)))
  return filterFormats(incoming,candidates,existing)
 }
 let pending=[],version=0,skippedCount=0,sampleFile=null
@@ -927,14 +932,7 @@ if(attempt!==version)return
 const known=id?appStore.getItem(id):null
 if(known!==null&&newFile)account.value=known
 if(known!==null&&newFile)incoming=parse(s,meta)
-if(id&&known===null&&account.value===''&&!demo){
- const existing=new Map(data.map(r=>[signature(r),r.a]))
- const hits=incoming.map(r=>existing.get(signature(r))).filter(a=>a!==undefined)
- if(hits.length>=3&&new Set(hits).size===1){
-  account.value=String(hits[0])
-  incoming=parse(s,meta)
- }
-}
+// An unknown account must be confirmed even when transaction details coincide.
 identity=id
 statusText.textContent=''
 recognition.textContent=iban?(meta.bank?'Sparkasse · Konto •••• ':'DKB · IBAN •••• ' )+iban.slice(-4)+' · '+(known===account.value?'Konto automatisch erkannt.':account.value===''?'Bitte einmal zuordnen.':'Zuordnung prüfen. Beim Bestätigen wird sie auf diesem Gerät gespeichert.'):'Keine Kontokennung erkannt. Bitte manuell auswählen.'
