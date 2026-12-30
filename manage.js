@@ -289,7 +289,7 @@ function fixedShares(){
  const groups=new Map(),shares=new Map()
  for(const r of data){
   if(r.excluded||r.a!==filter)continue
-  const c=r.v<0?r.c:refundModes.indexOf(treatment(r))
+  const c=r.pendingRefund||needsReview(r)?reviewIndex:r.v<0?r.c:refundModes.indexOf(treatment(r))
   if(c<0||c===etf)continue
   const key=r.d.slice(0,7)+'/'+c
   if(!groups.has(key))groups.set(key,{charges:[],credits:[]})

@@ -73,6 +73,11 @@ nav button.active{background:#103f30}
 #pdfPreview select,#pdfSave{width:100%;margin-top:8px;font-size:16px}
 #pdfPreview summary{padding:8px 0}
 #pdfMessage{white-space:pre-line}
+#categoryYear button{display:block;width:100%;text-align:left;padding:11px 6px;background:transparent;font-size:14px}
+#categoryYear button[aria-pressed=true]{background:#edf4e7}
+#categoryYear .row b{white-space:nowrap;font-variant-numeric:tabular-nums}
+#categoryYear .yearTrack{display:block;background:#edf1ed;border-radius:8px;margin-top:7px;overflow:hidden}
+#categoryYear .yearTrack span{display:block;height:9px;border-radius:8px}
 </style>
 <header><img width="46" src="logo.png" alt=""><div><span>Haushaltsbuch</span> Birkenstock</div><button onclick="box.showModal()">＋ Import</button></header>
 <style>
@@ -81,6 +86,22 @@ nav button.active{background:#103f30}
 #prefs input{font-size:16px;border:1px solid #acbdb4;border-radius:10px;padding:10px;margin:6px 0 10px}
 #prefs button,#prefs a{background:#e5efdf;color:#103f30;padding:12px;display:inline-block;border-radius:12px;font-weight:600}
 #prefs button:disabled{opacity:.55}
+#addCategory{display:flex;align-items:center;gap:8px;margin:10px 0}
+#prefs #categoryName{min-width:0;margin:0}
+#prefs #addCategory button{background:#173f36;color:white}
+#customList>div{display:flex;align-items:center;gap:4px}
+#customList span{flex:1;min-width:0}
+#prefs #customList button{padding:10px 7px;font-size:13px;min-height:44px}
+#prefs #customList button:last-child,#categoryError{color:#98293c}
+#categoryDialog [hidden]{display:none}
+#categorySubmit:disabled{opacity:.45;cursor:default}
+#categoryDialog h3{overflow-wrap:anywhere}
+#categoryDialog input,#categoryDialog select{width:100%;margin-top:8px;font-size:16px;border:1px solid #acbdb4;border-radius:10px;padding:10px}
+#categorySubmit{background:#173f36;color:white}
+#categorySubmit.danger{background:#a12638}
+#customList{display:grid;gap:6px;margin-top:8px}
+#customList span{font-size:13px;background:#edf4e7;border-radius:6px;padding:5px 8px;overflow-wrap:anywhere}
+#categoryYear .row span,#groups .line span{overflow-wrap:anywhere}
 #prefs h3{margin:18px 0 6px}#prefs p{margin:7px 0}
 #prefs [hidden]{display:none}#feedback{color:#893321;font-weight:600}
 </style>
@@ -103,13 +124,25 @@ nav button.active{background:#103f30}
 </style>
 <dialog id="manager"><div class="top row"><h2 id="managerTitle"></h2><button onclick="manager.close()">Schließen</button></div><div id="managerBody"></div></dialog>
 <div id="tools"><small id="reminder"></small><button onclick="openSettings()">⚙ Einstellungen</button></div>
-<dialog id="prefs"><div class=row><b>Datensicherung</b><button onclick="prefs.close()">Schließen</button></div>
+<dialog id="categoryDialog" aria-labelledby="categoryTitle">
+<form id="editCategoryForm"><h3 id="categoryTitle"></h3><p id="categoryHint"></p>
+<label>Name<input id="editName" maxlength="32"></label>
+<label>Verschieben nach<select id="moveCategory"></select></label>
+<p id="categoryError" role="alert"></p>
+<div class=row><button type="button" onclick="this.closest('dialog').close()">Abbrechen</button><button id="categorySubmit" type="submit">Speichern</button></div>
+</form></dialog>
+<dialog id="prefs"><div class=row><b>Einstellungen</b><button onclick="prefs.close()">Schließen</button></div>
+<h3>Eigene Kategorien</h3>
+<small>Für Ausgaben und Erstattungen auf beiden Konten.</small>
+<div id="customList"></div>
+<form id="addCategory"><input id="categoryName" aria-label="Neue Kategorie" maxlength="32" placeholder="z. B. Haustiere" required><button type="submit">Hinzufügen</button></form>
+<small role="status" id="categoryStatus"></small>
 <h3>Gehalt auf dem Privatkonto</h3>
 <label>Zuordnung ab dem 20. des Monats
 <select id="salaryRule" style="width:100%;margin-top:8px;font-size:16px">
 <option value="next">Folgemonat</option><option value="current">Buchungsmonat</option><option value="manual">Manuell pro Buchung</option></select></label>
 <p>Gilt für erkannte Gehälter auf diesem Gerät. Bei manueller Zuordnung bleibt der Eingang im Buchungsmonat, bis du ihn unter Einnahmen änderst.</p>
-<p id="info"></p>
+<h3>Datensicherung</h3><p id="info"></p>
 <div id="times" style="background:#edf4e7;padding:12px;border-radius:14px">
 <b>Zuletzt lokal gespeichert</b><p id="savedTime"></p>
 <b>Letzter Backup-Download</b><p id="exportTime"></p>
@@ -121,12 +154,12 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Wähle eine eigene Sicherung aus. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><label hidden id=legacyPassword>Passwort der älteren Sicherung<input type=password id=secret autocomplete=off></label><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, Anlagebeträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 43</h3><p>Erstattungsüberschüsse erscheinen mit Pluszeichen in der Ausgabenübersicht. Rücküberweisungen reduzieren das Guthaben bei Trade Republic und zählen nicht als Einnahmen.</p>
+<h3>Version 49</h3><p>Beim Löschen einer Kategorie ist „Zu prüfen“ als Ziel verfügbar. Eigene Kategorien umbenennen oder löschen. Neue Kategorien Hobby und Haushalt. Monatsergebnisse vor den Jahresausgaben. Eigene Kategorien unter Einstellungen hinzufügen. Interaktives Jahresdiagramm für Ausgaben nach Kategorie. Erstattungsüberschüsse erscheinen mit Pluszeichen in der Ausgabenübersicht. Rücküberweisungen reduzieren das Guthaben bei Trade Republic und zählen nicht als Einnahmen.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
 <section><button onclick="step(-1)">‹</button><span id=period></span><button onclick="step(1)">›</button></section>
-<nav id=tabs></nav><article id=hero></article><p id=note></p><nav id="views" aria-label="Ansicht"><button onclick="switchView(false)">Ausgaben</button><button onclick="switchView(true)">Einnahmen</button><button onclick="switchView(2)">Jahr</button></nav><article id="savings" hidden></article><article id=groups></article><article id="fixedBox" hidden></article><article id=entries></article>
+<nav id=tabs></nav><article id=hero></article><p id=note></p><nav id="views" aria-label="Ansicht"><button onclick="switchView(false)">Ausgaben</button><button onclick="switchView(true)">Einnahmen</button><button onclick="switchView(2)">Jahr</button></nav><article id="savings" hidden></article><article id=groups></article><article id="fixedBox" hidden></article><article id=entries></article><article id="categoryYear" hidden></article>
 <dialog id="scopeChoice" aria-labelledby="scopeTitle" style="max-height:85dvh;overflow:auto;overflow-wrap:anywhere">
 <h2 id="scopeTitle">Kategorie übernehmen?</h2>
 <b id="scopeName"></b><p id="scopeText"></p>
@@ -150,6 +183,34 @@ const money=n=>(n/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'})
 let now=new Date(),date=new Date(now.getFullYear(),now.getMonth(),1),filter=0
 const month=()=>date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')
 const appStore=localStorage
+const builtInCount=cats.length
+function validCategories(list){
+ if(!Array.isArray(list))return false
+ const names=new Set([...cats.slice(0,builtInCount),'Zu prüfen','Nicht werten','Eingang','Gehalt'].map(x=>x.toLowerCase()))
+ for(const name of list){
+  if(typeof name!=='string'||!name||name.length>32||/[<>\x00-\x1f]/.test(name)||name!==name.trim().replace(/\s+/g,' ').normalize('NFC'))return false
+  const key=name.toLowerCase()
+  if(names.has(key))return false
+  names.add(key)
+ }
+ return true
+}
+function addCategoryLabel(name){
+ const i=cats.length-builtInCount
+ colors[cats.length]='hsl('+((i*137+178)%360)+',48%,45%)'
+ cats.push(name)
+}
+const customNames=JSON.parse(appStore.getItem('customCategories')||'[]')
+// Preserve the index of every category already referenced by bookings or refunds.
+const defaults=['Hobby','Haushalt']
+if(validCategories(customNames)){
+ const previous=customNames.length
+ for(const name of defaults){
+  if(!customNames.some(n=>n.toLowerCase()===name.toLowerCase()))customNames.push(name)
+ }
+ if(previous!==customNames.length)appStore.setItem('customCategories',JSON.stringify(customNames))
+ customNames.forEach(addCategoryLabel)
+}
 let baseline=appStore.monatsblick
 let data=JSON.parse(baseline||'[]'),demo=false
 const salaryRule=document.getElementById('salaryRule')
@@ -232,7 +293,7 @@ function classify(name,purpose,booking=''){
 }
 // Older imports stored the purpose in the duplicate key.
 for(const row of data){
- if(row.learned||row.manual||row.v>=0||!row.key||(row.c!==4&&merchantOf(row)===null))continue
+ if(row.pendingCategory||row.learned||row.manual||row.v>=0||!row.key||(row.c!==4&&merchantOf(row)===null))continue
  const purpose=JSON.parse(row.key.slice(0,row.key.lastIndexOf('#')))[4]
  row.c=classify(row.name,purpose,row.bookingText)
 }
@@ -247,7 +308,7 @@ function storeValue(key,value){
 }
 function persist(){if(!demo)storeValue('monatsblick',JSON.stringify(data));render()}
 let category=null
-const reviewIndex=cats.length
+let reviewIndex=cats.length
 colors[reviewIndex]='#e89b32'
 function pickCategory(i){
  category=category===i?null:i
@@ -307,9 +368,9 @@ function categoryMenu(r){
  const refund=refundModes.indexOf(treatment(r))
  const label=i=>r.v>0&&i===4?(treatment(r).startsWith('salary')?'Gehalt':'Eingang'):cats[i]
  const selected=refund===etf||r.mode===refundModes[5]?5:r.c
- const options=refund>=0&&refund!==etf?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
- (needsReview(r)?'<option value="restore" '+(r.excluded?'':'disabled selected')+'>Zu prüfen</option>':'')+
- cats.map((_,i)=>r.v>0&&i===etf?'':'<option value="'+i+'" '+(selected===i&&!needsReview(r)?'selected':'')+'>'+label(i)+'</option>').join('')
+ const options=r.pendingRefund?'<option value="restore">Erstattung · Zu prüfen</option>':refund>=0&&refund!==etf?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
+ ((needsReview(r)||r.pendingCategory)?'<option value="restore" '+(r.excluded?'':'disabled selected')+'>Zu prüfen</option>':'')+
+ cats.map((_,i)=>r.v>0&&i===etf?'':'<option value="'+i+'" '+(selected===i&&!needsReview(r)&&!r.pendingCategory?'selected':'')+'>'+esc(label(i))+'</option>').join('')
  return '<select aria-label="Kategorie" onchange="changeCategory('+data.indexOf(r)+',this.value)">'+options+'<option value="exclude" '+(r.excluded?'selected':'')+'>Nicht werten</option></select>'
 }
 function changeCategory(index,value){
@@ -336,7 +397,7 @@ function changeCategory(index,value){
    if(!['one','all'].includes(choice)){render();return}
    const chosen=new Set(choice==='all'?matches:[row])
    const changedAt=Date.now()
-   if(!commitRows(learnLater(data.map(r=>chosen.has(r)?{...r,c:+value,manual:true,changedAt,singleOnly:choice==='one'}:r)),true))render()
+   if(!commitRows(learnLater(data.map(r=>chosen.has(r)?{...r,pendingCategory:false,c:+value,manual:true,changedAt,singleOnly:choice==='one'}:r)),true))render()
   }
   dialog.showModal()
   return
@@ -348,13 +409,14 @@ function changeCategory(index,value){
    delete next.mode
    delete next.inferredMode
   }
+  delete next.pendingCategory
   Object.assign(next,{c:+value,manual:true,changedAt:Date.now()})
  }
  if(!commitRows(learnLater(data.map(r=>r===row?next:r))))render()
 }
 function modePicker(r){
  if(r.v<=0||treatment(r)===refundModes[etf])return ''
- return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;persist()">'+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.flatMap((name,i)=>i===etf||i===5?[]:[[refundModes[i],'Erstattung · '+name]])].map(([v,label])=>'<option value="'+v+'" '+(treatment(r)===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+ return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;delete data['+data.indexOf(r)+'].pendingRefund;persist()">'+(r.pendingRefund?'<option disabled selected>Erstattung · Zu prüfen</option>':'')+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.flatMap((name,i)=>i===etf||i===5?[]:[[refundModes[i],'Erstattung · '+name]])].map(([v,label])=>'<option value="'+v+'" '+(!r.pendingRefund&&treatment(r)===v?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>'
 }
 let incomeOnly=false,annual=false
 function switchView(value){
@@ -437,14 +499,14 @@ function drawSavings(total,source,hasTransfers){
 function report(rows,i){
 let inc=0,out=0,sums=colors.map(()=>0)
 let extra=0,returned=0
-const refunds=cats.map(()=>0),surplus=colors.map(()=>0)
+const refunds=colors.map(()=>0),surplus=colors.map(()=>0)
 for(const r of rows){
- const target=refundModes.indexOf(treatment(r))
+ const target=r.pendingRefund?reviewIndex:refundModes.indexOf(treatment(r))
  if(target===etf)returned+=r.v
  else if((r.c===5||r.mode===refundModes[5])&&target<0)continue
  else if(target>=0)refunds[target]+=r.v
  else if(isIncome(r))inc+=r.v
- else sums[r.c]-=r.v
+ else sums[needsReview(r)?reviewIndex:r.c]-=r.v
 }
 refunds.forEach((amount,i)=>{
  const credit=Math.min(sums[i],amount)
@@ -463,6 +525,31 @@ function openMonth(i){
  date.setMonth(i,1)
  switchView(false)
  window.scrollTo(0,0)
+}
+function drawCategoryYear(reports){
+ const chart=document.getElementById('categoryYear')
+ chart.hidden=!annual
+ if(!annual)return
+ const totals=new Map()
+ for(const {rows} of reports){
+  for(const row of rows){
+   const id=row.pendingRefund||needsReview(row)?reviewIndex:row.v<0?row.c:refundModes.indexOf(treatment(row))
+   if(id<0||id===5||id===etf||!row.v)continue
+   totals.set(id,(totals.get(id)||0)-row.v)
+  }
+ }
+ if(category!==null&&category!==etf&&!totals.has(category))category=null
+ const sorted=[...totals].sort((a,b)=>b[1]-a[1])
+ const peak=Math.max(1,...sorted.map(([,v])=>Math.abs(v)))
+ chart.innerHTML='<h2>Jahresausgaben nach Kategorie</h2>'+(sorted.length?
+  '<small>Nach Erstattungen · Für Buchungen auf einen Balken tippen</small>'+
+  sorted.map(([id,value])=>{
+   const credit=value<0
+   const label=id===reviewIndex?'Zu prüfen':cats[id]
+   return '<button aria-pressed="'+(id===category)+'" onclick="pickCategory('+id+')">'+
+    '<span class="row"><span>'+label+'</span><b style="color:'+(credit?'#157049':'inherit')+'">'+(credit?'+':'')+money(Math.abs(value))+' ›</b></span>'+
+    '<span class="yearTrack"><span style="background:'+(credit?'#157049':colors[id])+';width:'+100*Math.abs(value)/peak+'%"></span></span></button>'
+  }).join(''):'<p>Keine Ausgaben oder Erstattungen in diesem Jahr.</p>')
 }
 function drawYear(reports){
  const labels='Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez'.split(' ')
@@ -558,18 +645,15 @@ hero.innerHTML='<small>'+(annual?'Jahresbilanz '+date.getFullYear():'Monatsergeb
 note.textContent=(demo?'Beispieldaten · ':'')+(extra?'In den Ausgaben bereits verrechneter Erstattungsüberschuss +'+money(extra)+'. ':'')
 fixedPanel()
 drawSavings(total,annual?reports.flatMap(r=>r.rows):rows,reports.some(m=>m.sent||m.returned))
+drawCategoryYear(reports)
 if(annual){
  drawYear(reports)
- if(category!==etf)return
- rows=months.flat().sort((a,b)=>b.d.localeCompare(a.d))
+ if(category===null)return
+ rows=reports.flatMap(r=>r.rows).sort((a,b)=>b.d.localeCompare(a.d))
 }else{
 note.textContent+=(rows.some(r=>treatment(r)==='salary')?' Gehalt aus dem Vormonat enthalten.':data.some(r=>!r.excluded&&r.a===filter&&r.d.startsWith(month())&&treatment(r)==='salary')?' Gehalt am Monatsende zählt zum Folgemonat.':'')
-const reviewRows=rows.filter(r=>needsReview(r))
-const reviewTotal=reviewRows.reduce((n,r)=>n-r.v,0)
-const reviewNet=Math.min(sums[4],reviewTotal)
-sums[4]=Math.max(0,sums[4]-reviewTotal)
-if(reviewTotal)sums[reviewIndex]=reviewNet
-let ids=sums.map((_,i)=>i).filter(i=>i!==etf&&(sums[i]||refunds[i]||(i===reviewIndex&&reviewTotal))).sort((a,b)=>sums[b]-sums[a])
+const reviewRows=rows.filter(r=>needsReview(r)||r.pendingRefund)
+let ids=sums.map((_,i)=>i).filter(i=>i!==etf&&(sums[i]||refunds[i]||(i===reviewIndex&&reviewRows.length))).sort((a,b)=>sums[b]-sums[a])
 if(category!==null&&category!==etf&&!ids.includes(category))category=null
 groups.innerHTML='<h2>Wofür ging das Geld raus?</h2>'+(ids.length?
  (out?'<div class=bar>'+ids.map(i=>'<div style="background:'+colors[i]+';width:'+100*sums[i]/out+'%"></div>').join('')+'</div>':'')+
@@ -580,8 +664,8 @@ const showIncome=incomeOnly&&category!==etf
 const credits=showIncome?rows.filter(r=>treatment(r)!==refundModes[etf]&&refundModes.includes(treatment(r))):[]
 if(showIncome)rows=rows.filter(isIncome)
 else if(category===null)rows=rows.filter(r=>!isIncome(r)&&(r.v>=0||r.c!==etf)&&treatment(r)!==refundModes[etf])
-else if(category===reviewIndex)rows=rows.filter(r=>needsReview(r))
-else if(category!==null)rows=rows.filter(r=>r.v<0?r.c===category&&!needsReview(r):treatment(r)===refundModes[category])
+else if(category===reviewIndex)rows=rows.filter(r=>needsReview(r)||r.pendingRefund)
+else if(category!==null)rows=rows.filter(r=>r.v<0?r.c===category&&!needsReview(r):!r.pendingRefund&&treatment(r)===refundModes[category])
 entries.innerHTML='<div class=row><h2>'+(showIncome?'Einnahmen':category===null?'Buchungen':category===reviewIndex?'Zu prüfen':cats[category])+' ('+rows.length+')</h2>'+
  (showIncome?'<strong>'+money(inc)+'</strong>':category===null?'':'<button onclick="pickCategory(null)">'+(annual?'Monatsergebnisse':incomeOnly?'Alle Einnahmen':'Alle Buchungen')+'</button>')+'</div>'+
 (showIncome&&!rows.length?'<p>Keine Einnahmen in diesem Monat.</p>':'')+
@@ -672,6 +756,7 @@ function patternKey(r){
 function learnPatterns(incoming,history){
  const evidence=new Map()
  for(const r of history){
+  if(r.pendingRefund||r.pendingCategory)continue
   if(r.v<0?!r.manual:!r.mode||r.inferredMode)continue
   const key=patternKey(r)
   if(!key)continue
@@ -679,7 +764,7 @@ function learnPatterns(incoming,history){
   evidence.get(key).push(r)
  }
  for(const r of incoming){
-  if(r.excluded||r.manual||r.learned||r.mode||r.singleOnly||r.v===0)continue
+  if(r.pendingCategory||r.excluded||r.manual||r.learned||r.mode||r.singleOnly||r.v===0)continue
   const matches=evidence.get(patternKey(r))
   if(!matches)continue
   const prior=matches.filter(x=>x.d.slice(0,7)<r.d.slice(0,7))
