@@ -121,7 +121,7 @@ nav button.active{background:#103f30}
 <h3>Wiederherstellen</h3><p>Wähle eine eigene Sicherung aus. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
 <input type=file id=restoreFile aria-label="Sicherungsdatei"><label hidden id=legacyPassword>Passwort der älteren Sicherung<input type=password id=secret autocomplete=off></label><button id=restoreBtn>Backup prüfen</button>
 <details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, Anlagebeträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 40</h3><p>Die App lernt pro Konto aus deinen bisherigen Zuordnungen. Über „Hinzufügen“ im Fixkostenbereich eine Ausgabe oder Serie auswählen. Wellhub als monatlicher Eigenanteil. Ehegeld und gemeinsame Mietzahlungen getrennt als Fixkosten bestätigen. Trade Republic mit Altersvorsorgedepot unter Einnahmen. Neue Backups ohne Passwort.</p>
+<h3>Version 43</h3><p>Erstattungsüberschüsse erscheinen mit Pluszeichen in der Ausgabenübersicht. Rücküberweisungen reduzieren das Guthaben bei Trade Republic und zählen nicht als Einnahmen.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -261,7 +261,14 @@ function purposeText(r){
 function step(n){category=null;date.setMonth(date.getMonth()+n*(annual?12:1));render()}
 function treatment(r){
  if(r.v<=0)return ''
+ if(r.mode===refundModes[5])return 'normal'
  if(r.mode)return r.mode
+ if((r.c===5||(!r.manual&&!r.learned))&&r.key){
+  const memo=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
+  const bank=/\btrade[\s.-]*republic\b/i
+  if(bank.test(r.name)||bank.test(memo)&&(r.c===5||/\b(?:rücküberweisung|rueckueberweisung|auszahlung|umbuchung|payout)\b/i.test(memo)))return refundModes[etf]
+ }
+ if(r.c===5)return 'normal'
  if(r.a!==0||r.learned||r.manual||!r.key)return 'normal'
  const purpose=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
  if(+r.d.slice(8)>=20&&(/gehalt|lohn|bez[uü]ge/i.test(r.bookingText||'')||/\b(bezuege|bezüge|gehalt|lohn|gehaltszahlung|dienstbezüge)\b/i.test(purpose)))return salaryRule.value==='next'?'salary':salaryRule.value==='current'?'salaryCurrent':'normal'
@@ -299,9 +306,10 @@ const refundModes=cats.map((_,i)=>i===8?'refund':'refund-'+i)
 function categoryMenu(r){
  const refund=refundModes.indexOf(treatment(r))
  const label=i=>r.v>0&&i===4?(treatment(r).startsWith('salary')?'Gehalt':'Eingang'):cats[i]
- const options=refund>=0?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
+ const selected=refund===etf||r.mode===refundModes[5]?5:r.c
+ const options=refund>=0&&refund!==etf?'<option value="restore">Erstattung · '+cats[refund]+'</option>':
  (needsReview(r)?'<option value="restore" '+(r.excluded?'':'disabled selected')+'>Zu prüfen</option>':'')+
- cats.map((_,i)=>'<option value="'+i+'" '+(r.c===i&&!needsReview(r)?'selected':'')+'>'+label(i)+'</option>').join('')
+ cats.map((_,i)=>r.v>0&&i===etf?'':'<option value="'+i+'" '+(selected===i&&!needsReview(r)?'selected':'')+'>'+label(i)+'</option>').join('')
  return '<select aria-label="Kategorie" onchange="changeCategory('+data.indexOf(r)+',this.value)">'+options+'<option value="exclude" '+(r.excluded?'selected':'')+'>Nicht werten</option></select>'
 }
 function changeCategory(index,value){
@@ -336,13 +344,17 @@ function changeCategory(index,value){
  const next={...row,excluded:value==='exclude'}
  delete next.duplicateSkipped
  if(!next.excluded&&value!=='restore'&&!(row.excluded&&+value===row.c&&!needsReview(row))){
+  if(row.v>0&&(+value===5||row.mode===refundModes[5]||treatment(row)===refundModes[etf])){
+   delete next.mode
+   delete next.inferredMode
+  }
   Object.assign(next,{c:+value,manual:true,changedAt:Date.now()})
  }
  if(!commitRows(learnLater(data.map(r=>r===row?next:r))))render()
 }
 function modePicker(r){
- if(r.v<=0)return ''
- return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;persist()">'+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.map((name,i)=>[refundModes[i],'Erstattung · '+name])].map(([v,label])=>'<option value="'+v+'" '+(treatment(r)===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+ if(r.v<=0||treatment(r)===refundModes[etf])return ''
+ return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;persist()">'+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.flatMap((name,i)=>i===etf||i===5?[]:[[refundModes[i],'Erstattung · '+name]])].map(([v,label])=>'<option value="'+v+'" '+(treatment(r)===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
 }
 let incomeOnly=false,annual=false
 function switchView(value){
@@ -352,7 +364,7 @@ function switchView(value){
  render()
 }
 function isIncome(r){
- return r.v>0&&r.c!==5&&!refundModes.includes(treatment(r))
+ return r.v>0&&r.c!==5&&r.mode!==refundModes[5]&&!refundModes.includes(treatment(r))
 }
 const etf=15
 function allocationKey(i,kind='invested'){
@@ -361,19 +373,20 @@ function allocationKey(i,kind='invested'){
 function drawSavings(total,source,hasTransfers){
  const bookings=source.filter(r=>r.v<0?r.c===etf:treatment(r)===refundModes[etf]).sort((a,b)=>b.d.localeCompare(a.d))
  const card=document.getElementById('savings')
- const {sent,invested,pension}=total
+ const {sent,returned,invested,pension}=total
  if(!bookings.length&&category===etf)category=null
  card.hidden=(!annual&&!incomeOnly)||(!hasTransfers&&!invested&&!pension)
  if(card.hidden)return
  card.innerHTML='<div class=row><h2>Trade Republic</h2><small>'+(annual?date.getFullYear():'Monat')+'</small></div>'+
  '<div class="row amountLine"><span>Überwiesen</span><b>'+money(sent)+'</b></div>'+
+ '<div class="row amountLine"><span>Rücküberweisungen</span><b>'+money(returned?-returned:0)+'</b></div>'+
  '<div class="row amountLine"><span>In ETFs investiert</span>'+(annual?'<b>'+money(invested)+'</b>':'<label><input id="amount" aria-label="ETF-Betrag in Euro" inputmode="decimal" type="text"> €</label>')+'</div>'+
  '<div class="row amountLine"><span>Altersvorsorgedepot</span>'+(annual?'<b>'+money(pension)+'</b>':'<label><input id="pensionAmount" aria-label="Altersvorsorgedepot in Euro" inputmode="decimal" type="text"> €</label>')+'</div>'+
  '<div class="row amountLine"><span>Guthabenänderung</span><output></output></div>'
  const cash=card.querySelector('output')
  function show(v){
-  cash.textContent=money(sent-v)
-  cash.style.color=v>sent?'#a22236':'#125538'
+  cash.textContent=money(sent-returned-v)
+  cash.style.color=v>sent-returned?'#a22236':'#125538'
  }
  show(invested+pension)
  if(bookings.length)card.insertAdjacentHTML('beforeend','<button aria-pressed="'+(category===etf)+'">Buchungen ('+bookings.length+') ›</button>')
@@ -423,26 +436,28 @@ function drawSavings(total,source,hasTransfers){
 }
 function report(rows,i){
 let inc=0,out=0,sums=colors.map(()=>0)
-let extra=0,transfers=0
-const refunds=cats.map(()=>0)
+let extra=0,returned=0
+const refunds=cats.map(()=>0),surplus=colors.map(()=>0)
 for(const r of rows){
  const target=refundModes.indexOf(treatment(r))
- if(target>=0)refunds[target]+=r.v
+ if(target===etf)returned+=r.v
+ else if((r.c===5||r.mode===refundModes[5])&&target<0)continue
+ else if(target>=0)refunds[target]+=r.v
  else if(isIncome(r))inc+=r.v
- else if(r.v>0)transfers+=r.v
  else sums[r.c]-=r.v
 }
 refunds.forEach((amount,i)=>{
  const credit=Math.min(sums[i],amount)
  sums[i]-=credit
  if(i!==etf)out+=sums[i]
- extra+=amount-credit
+ surplus[i]=amount-credit
+ extra+=surplus[i]
 })
-const balance=inc+extra+transfers-out
+const balance=inc+extra-out
 const sent=sums[etf]
 const invested=Number(appStore.getItem(allocationKey(i)))||0
 const pension=Number(appStore.getItem(allocationKey(i,'pension')))||0
-return {rows,inc,out,sent,invested,pension,sums,refunds,extra,transfers,balance}
+return {rows,inc,out,sent,returned,invested,pension,sums,refunds,surplus,extra,balance}
 }
 function openMonth(i){
  date.setMonth(i,1)
@@ -535,14 +550,14 @@ let rows=current.rows.slice().sort((a,b)=>b.d.localeCompare(a.d))
 const total=annual?reports.reduce((acc,r)=>{
  for(const k of Object.keys(acc))acc[k]+=r[k]
  return acc
-},{inc:0,out:0,balance:0,sent:0,invested:0,pension:0,extra:0,transfers:0}):current
-const {inc,out,balance,extra,transfers}=total
-const {sums,refunds}=current
+},{inc:0,out:0,balance:0,sent:0,returned:0,invested:0,pension:0,extra:0}):current
+const {inc,out,balance,extra}=total
+const {sums,refunds,surplus}=current
 hero.className=balance<0?'negative':''
-hero.innerHTML='<small>'+(annual?'Jahresbilanz '+date.getFullYear():'Monatsergebnis')+'</small><h1>'+money(balance)+'</h1><div class=row><div><small>↙ Einnahmen</small><strong>'+money(inc)+'</strong></div><div><small>↗ Ausgaben</small><strong>'+money(out)+'</strong></div></div>'
-note.textContent=(demo?'Beispieldaten · ':'')+(transfers?'Eingehende Umbuchungen im Ergebnis +'+money(transfers)+'. ':'')+(extra?'Erstattungsüberschuss im Ergebnis +'+money(extra)+'. ':'')
+hero.innerHTML='<small>'+(annual?'Jahresbilanz '+date.getFullYear():'Monatsergebnis')+'</small><h1>'+money(balance)+'</h1><div class=row><div><small>↙ Einnahmen</small><strong>'+money(inc)+'</strong></div><div><small>↗ Ausgaben</small><strong>'+(extra>out?'+'+money(extra-out):money(out-extra))+'</strong></div></div>'
+note.textContent=(demo?'Beispieldaten · ':'')+(extra?'In den Ausgaben bereits verrechneter Erstattungsüberschuss +'+money(extra)+'. ':'')
 fixedPanel()
-drawSavings(total,annual?reports.flatMap(r=>r.rows):rows,reports.some(m=>m.rows.some(r=>r.c===etf&&r.v<0)))
+drawSavings(total,annual?reports.flatMap(r=>r.rows):rows,reports.some(m=>m.sent||m.returned))
 if(annual){
  drawYear(reports)
  if(category!==etf)return
@@ -558,11 +573,11 @@ let ids=sums.map((_,i)=>i).filter(i=>i!==etf&&(sums[i]||refunds[i]||(i===reviewI
 if(category!==null&&category!==etf&&!ids.includes(category))category=null
 groups.innerHTML='<h2>Wofür ging das Geld raus?</h2>'+(ids.length?
  (out?'<div class=bar>'+ids.map(i=>'<div style="background:'+colors[i]+';width:'+100*sums[i]/out+'%"></div>').join('')+'</div>':'')+
- ids.map(i=>'<button class="row line" aria-pressed="'+(category===i)+'" onclick="pickCategory('+i+')"><span><i style="background:'+colors[i]+'"></i>'+(i===reviewIndex?'Zu prüfen ('+reviewRows.length+')':cats[i])+'</span><b>'+money(sums[i])+' ›</b></button>').join(''):'Keine Ausgänge')
+ ids.map(i=>'<button class="row line" aria-pressed="'+(category===i)+'" onclick="pickCategory('+i+')"><span><i style="background:'+colors[i]+'"></i>'+(i===reviewIndex?'Zu prüfen ('+reviewRows.length+')':cats[i])+'</span><b'+(surplus[i]?' style="color:#157049"':'')+'>'+(surplus[i]?'+'+money(surplus[i]):money(sums[i]))+' ›</b></button>').join(''):'Keine Ausgänge')
 }
 if(!annual)rows=months[date.getMonth()].filter(r=>!r.duplicateSkipped).sort((a,b)=>b.d.localeCompare(a.d))
 const showIncome=incomeOnly&&category!==etf
-const credits=showIncome?rows.filter(r=>refundModes.includes(treatment(r))):[]
+const credits=showIncome?rows.filter(r=>treatment(r)!==refundModes[etf]&&refundModes.includes(treatment(r))):[]
 if(showIncome)rows=rows.filter(isIncome)
 else if(category===null)rows=rows.filter(r=>!isIncome(r)&&(r.v>=0||r.c!==etf)&&treatment(r)!==refundModes[etf])
 else if(category===reviewIndex)rows=rows.filter(r=>needsReview(r))

@@ -383,7 +383,7 @@ function fixedPanel(){
  (uncertain?'<p>Unklare Erstattungen sind hier noch nicht abgezogen.</p>':'')+
  section(undefined,'Vorschläge')+section(true,'Berücksichtigt')+
  (rejected.length?'<details><summary>Abgelehnt ('+rejected.length+')</summary>'+rejected.map(card).join('')+'</details>':'')+
- '<small>Regelmäßige Verträge und Wohnkosten zählen nach vier stabilen Monaten automatisch. Wellhub zählt ab der ersten Buchung. Ehegeld und gemeinsame Mietzahlungen werden ab der ersten passenden Buchung vorgeschlagen. Sonst sind in der Regel drei ähnliche Monatszahlungen erforderlich.</small></details>'
+ '</details>'
 }
 function legacyControls(group,i){
  const list=buckets(group,r=>r.d.slice(0,7)).sort((a,b)=>b[0].d.localeCompare(a[0].d))
