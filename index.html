@@ -18,6 +18,12 @@
 #fixedBox .item>.row:first-child{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
 #fixedBox .item>.row:first-child>b:first-child{white-space:normal;overflow-wrap:anywhere;font-weight:600}
 #fixedBox .item small,#fixedBox .item p,#fixedBox .ledger,#fixedBox .item summary{font-size:13px}
+#addCost{width:100%;margin:12px 0}
+#costSearch{font-size:16px;padding:12px;border:1px solid #acbdb4;border-radius:12px;margin:0}
+#manager .costChoice{width:100%;text-align:left;background:white;margin:4px 0;overflow-wrap:anywhere}
+.costChoice .row b:first-child{min-width:0;flex:1}
+.costChoice small{display:block;color:#465e51;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#manager [data-scope]{padding:10px;font-size:14px}
 #fixedBox h3{font-size:15px}
 #fixedBox button{padding:11px;background:#eaf1e4;color:#204e3f}
 #fixedBox .active{background:#124536;color:white}
@@ -58,7 +64,7 @@ nav button.active{background:#103f30}
 .monthrow b{text-align:right}.track{position:relative;background:linear-gradient(90deg,#f8efef 49.5%,#bacbc4 49.5% 50.5%,#edf6ef 50.5%);height:18px;border-radius:4px}
 .track span{position:absolute;height:10px;top:4px;border-radius:4px}
 #savings{background:#e5efdf}#savings input{accent-color:#126145;min-height:32px;margin:6px 0}#savings h2{margin-bottom:6px}#savings .row{flex-wrap:wrap}#savings small{color:#40594b}#savings output{font-weight:700}
-#savings .amountLine{padding:10px 0;border-top:1px solid #c7d9c5}#savings label{margin:0}#savings #amount{text-align:right;width:115px;font:600 16px system-ui;padding:8px;border:1px solid #93ad98;border-radius:9px}#amount[aria-invalid=true]{outline:2px solid #ae3043}
+#savings .amountLine{padding:10px 0;border-top:1px solid #c7d9c5}#savings label{margin:0}#savings input{text-align:right;width:115px;font:600 16px system-ui;padding:8px;border:1px solid #93ad98;border-radius:9px}#savings input[aria-invalid=true]{outline:2px solid #ae3043}
 #savings button{cursor:pointer;padding:14px 0 4px;font-weight:650;border-top:1px solid #c7d9c5;margin-top:12px}
 #savings button{width:100%;background:transparent;text-align:left}#savings button[aria-pressed=true]{color:#126145}
 #box{max-height:88dvh;overflow:auto}
@@ -108,16 +114,14 @@ nav button.active{background:#103f30}
 <b>Zuletzt lokal gespeichert</b><p id="savedTime"></p>
 <b>Letzter Backup-Download</b><p id="exportTime"></p>
 <small>Die App erfasst den Downloadstart. Prüfe in „Dateien“, ob das Backup gespeichert wurde.</small></div>
-<p>Die Sicherung enthält beide Konten, Buchungen, Zuordnungen und ETF-Beträge. Bewahre das Passwort getrennt auf. Ohne Passwort ist die Sicherung verloren.</p>
-<label>Backup-Passwort<input type=password id=secret autocomplete=off placeholder="Mindestens 12 Zeichen"></label>
-<label>Für neue Sicherung wiederholen<input type=password id=repeatSecret autocomplete=off></label>
+<p>Das Backup enthält beide Konten, Buchungen, Zuordnungen und Anlagebeträge. <strong>Die Datei ist unverschlüsselt.</strong> Jeder mit Zugriff kann sie lesen. Speichere sie an einem geschützten Ort.</p>
 <button id=exportFile>Backup erstellen</button>
 <p><a hidden id=downloadFile>Backup in Dateien sichern ↓</a></p>
 <p role=status id=feedback></p>
-<h3>Wiederherstellen</h3><p>Passwort oben eingeben und eine Sicherung wählen. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
-<input type=file id=restoreFile aria-label="Sicherungsdatei"><button id=restoreBtn>Backup prüfen</button>
-<details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, ETF-Beträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
-<h3>Version 34</h3><p>CSV und PDF gemeinsam auswählen. Die App erkennt das Format automatisch.</p>
+<h3>Wiederherstellen</h3><p>Wähle eine eigene Sicherung aus. Nach Bestätigung ersetzt sie alle lokalen Haushaltsdaten.</p>
+<input type=file id=restoreFile aria-label="Sicherungsdatei"><label hidden id=legacyPassword>Passwort der älteren Sicherung<input type=password id=secret autocomplete=off></label><button id=restoreBtn>Backup prüfen</button>
+<details><summary style="padding:16px 0;color:#922">Frisch starten</summary><p>Entfernt beide Konten mit allen Buchungen, Zuordnungen, Anlagebeträgen, Gehaltsregel und lokalen Sicherungen auf diesem Gerät. Exportierte Backup-Dateien bleiben erhalten.</p><button id="restartBook" style="background:#942236;color:white">Haushaltsbuch leeren</button></details><h3>Auf dem iPhone installieren</h3><p>Öffne die feste App-Adresse in Safari. Wähle „Teilen“ und „Zum Home-Bildschirm“. Öffne die App vom Home-Bildschirm und stelle dort dein Backup wieder her.</p>
+<h3>Version 40</h3><p>Die App lernt pro Konto aus deinen bisherigen Zuordnungen. Über „Hinzufügen“ im Fixkostenbereich eine Ausgabe oder Serie auswählen. Wellhub als monatlicher Eigenanteil. Ehegeld und gemeinsame Mietzahlungen getrennt als Fixkosten bestätigen. Trade Republic mit Altersvorsorgedepot unter Einnahmen. Neue Backups ohne Passwort.</p>
 <p id=offlineState>Offline-Modus wird geprüft …</p><button id=checkVersion>Updates prüfen</button>
 </dialog>
 <div id=repair></div>
@@ -324,7 +328,7 @@ function changeCategory(index,value){
    if(!['one','all'].includes(choice)){render();return}
    const chosen=new Set(choice==='all'?matches:[row])
    const changedAt=Date.now()
-   if(!commitRows(data.map(r=>chosen.has(r)?{...r,c:+value,manual:true,changedAt,singleOnly:choice==='one'}:r),true))render()
+   if(!commitRows(learnLater(data.map(r=>chosen.has(r)?{...r,c:+value,manual:true,changedAt,singleOnly:choice==='one'}:r)),true))render()
   }
   dialog.showModal()
   return
@@ -334,11 +338,11 @@ function changeCategory(index,value){
  if(!next.excluded&&value!=='restore'&&!(row.excluded&&+value===row.c&&!needsReview(row))){
   Object.assign(next,{c:+value,manual:true,changedAt:Date.now()})
  }
- if(!commitRows(data.map(r=>r===row?next:r)))render()
+ if(!commitRows(learnLater(data.map(r=>r===row?next:r))))render()
 }
 function modePicker(r){
  if(r.v<=0)return ''
- return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;persist()">'+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.map((name,i)=>[refundModes[i],'Erstattung · '+name])].map(([v,label])=>'<option value="'+v+'" '+(treatment(r)===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
+ return '<label>Verrechnung <select onchange="data['+data.indexOf(r)+'].mode=this.value;delete data['+data.indexOf(r)+'].inferredMode;persist()">'+[['normal','Im Buchungsmonat'],['salaryCurrent','Gehalt → Buchungsmonat'],['salary','Gehalt → Folgemonat'],...cats.map((name,i)=>[refundModes[i],'Erstattung · '+name])].map(([v,label])=>'<option value="'+v+'" '+(treatment(r)===v?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'
 }
 let incomeOnly=false,annual=false
 function switchView(value){
@@ -351,45 +355,49 @@ function isIncome(r){
  return r.v>0&&r.c!==5&&!refundModes.includes(treatment(r))
 }
 const etf=15
-function allocationKey(i){
- return ['invested',filter,date.getFullYear(),i+1].join('.')
+function allocationKey(i,kind='invested'){
+ return [kind,filter,date.getFullYear(),i+1].join('.')
 }
 function drawSavings(total,source,hasTransfers){
  const bookings=source.filter(r=>r.v<0?r.c===etf:treatment(r)===refundModes[etf]).sort((a,b)=>b.d.localeCompare(a.d))
  const card=document.getElementById('savings')
- const {sent,invested}=total
+ const {sent,invested,pension}=total
  if(!bookings.length&&category===etf)category=null
- card.hidden=incomeOnly||(!hasTransfers&&(annual||!invested))
+ card.hidden=(!annual&&!incomeOnly)||(!hasTransfers&&!invested&&!pension)
  if(card.hidden)return
  card.innerHTML='<div class=row><h2>Trade Republic</h2><small>'+(annual?date.getFullYear():'Monat')+'</small></div>'+
  '<div class="row amountLine"><span>Überwiesen</span><b>'+money(sent)+'</b></div>'+
  '<div class="row amountLine"><span>In ETFs investiert</span>'+(annual?'<b>'+money(invested)+'</b>':'<label><input id="amount" aria-label="ETF-Betrag in Euro" inputmode="decimal" type="text"> €</label>')+'</div>'+
+ '<div class="row amountLine"><span>Altersvorsorgedepot</span>'+(annual?'<b>'+money(pension)+'</b>':'<label><input id="pensionAmount" aria-label="Altersvorsorgedepot in Euro" inputmode="decimal" type="text"> €</label>')+'</div>'+
  '<div class="row amountLine"><span>Guthabenänderung</span><output></output></div>'
  const cash=card.querySelector('output')
  function show(v){
   cash.textContent=money(sent-v)
   cash.style.color=v>sent?'#a22236':'#125538'
  }
- show(invested)
+ show(invested+pension)
  if(bookings.length)card.insertAdjacentHTML('beforeend','<button aria-pressed="'+(category===etf)+'">Buchungen ('+bookings.length+') ›</button>')
  card.onclick=e=>{
   if(bookings.length&&!e.target.closest('input,label'))pickCategory(etf)
  }
  if(annual)return
- let last=invested
- const field=card.querySelector('#amount')
+ const values={invested,pension}
+ for(const [kind,id] of [['invested','amount'],['pension','pensionAmount']]){
+ let last=values[kind]
+ const field=card.querySelector('#'+id)
  const hint=document.createElement('small')
  hint.setAttribute('role','alert')
  card.append(hint)
  const format=v=>(v/100).toFixed(2).replace('.',',')
- field.value=format(invested)
+ field.value=format(last)
  function update(v){
   hint.textContent=''
   field.removeAttribute('aria-invalid')
   try{
-   if(!demo)storeValue(allocationKey(date.getMonth()),String(v))
+   if(!demo)storeValue(allocationKey(date.getMonth(),kind),String(v))
    last=v
-   show(v)
+   values[kind]=v
+   show(values.invested+values.pension)
   }catch{hint.textContent='Betrag konnte nicht gespeichert werden.'}
  }
  field.onfocus=()=>field.select()
@@ -411,6 +419,7 @@ function drawSavings(total,source,hasTransfers){
   }
  }
  field.onkeydown=e=>{if(e.key==='Enter')field.blur()}
+ }
 }
 function report(rows,i){
 let inc=0,out=0,sums=colors.map(()=>0)
@@ -432,7 +441,8 @@ refunds.forEach((amount,i)=>{
 const balance=inc+extra+transfers-out
 const sent=sums[etf]
 const invested=Number(appStore.getItem(allocationKey(i)))||0
-return {rows,inc,out,sent,invested,sums,refunds,extra,transfers,balance}
+const pension=Number(appStore.getItem(allocationKey(i,'pension')))||0
+return {rows,inc,out,sent,invested,pension,sums,refunds,extra,transfers,balance}
 }
 function openMonth(i){
  date.setMonth(i,1)
@@ -525,7 +535,7 @@ let rows=current.rows.slice().sort((a,b)=>b.d.localeCompare(a.d))
 const total=annual?reports.reduce((acc,r)=>{
  for(const k of Object.keys(acc))acc[k]+=r[k]
  return acc
-},{inc:0,out:0,balance:0,sent:0,invested:0,extra:0,transfers:0}):current
+},{inc:0,out:0,balance:0,sent:0,invested:0,pension:0,extra:0,transfers:0}):current
 const {inc,out,balance,extra,transfers}=total
 const {sums,refunds}=current
 hero.className=balance<0?'negative':''
@@ -551,17 +561,18 @@ groups.innerHTML='<h2>Wofür ging das Geld raus?</h2>'+(ids.length?
  ids.map(i=>'<button class="row line" aria-pressed="'+(category===i)+'" onclick="pickCategory('+i+')"><span><i style="background:'+colors[i]+'"></i>'+(i===reviewIndex?'Zu prüfen ('+reviewRows.length+')':cats[i])+'</span><b>'+money(sums[i])+' ›</b></button>').join(''):'Keine Ausgänge')
 }
 if(!annual)rows=months[date.getMonth()].filter(r=>!r.duplicateSkipped).sort((a,b)=>b.d.localeCompare(a.d))
-const credits=incomeOnly?rows.filter(r=>refundModes.includes(treatment(r))):[]
-if(incomeOnly)rows=rows.filter(isIncome)
-else if(category===null)rows=rows.filter(r=>!isIncome(r))
+const showIncome=incomeOnly&&category!==etf
+const credits=showIncome?rows.filter(r=>refundModes.includes(treatment(r))):[]
+if(showIncome)rows=rows.filter(isIncome)
+else if(category===null)rows=rows.filter(r=>!isIncome(r)&&(r.v>=0||r.c!==etf)&&treatment(r)!==refundModes[etf])
 else if(category===reviewIndex)rows=rows.filter(r=>needsReview(r))
 else if(category!==null)rows=rows.filter(r=>r.v<0?r.c===category&&!needsReview(r):treatment(r)===refundModes[category])
-entries.innerHTML='<div class=row><h2>'+(incomeOnly?'Einnahmen':category===null?'Buchungen':category===reviewIndex?'Zu prüfen':cats[category])+' ('+rows.length+')</h2>'+
- (incomeOnly?'<strong>'+money(inc)+'</strong>':category===null?'':'<button onclick="pickCategory(null)">'+(annual?'Monatsergebnisse':'Alle Buchungen')+'</button>')+'</div>'+
-(incomeOnly&&!rows.length?'<p>Keine Einnahmen in diesem Monat.</p>':'')+
+entries.innerHTML='<div class=row><h2>'+(showIncome?'Einnahmen':category===null?'Buchungen':category===reviewIndex?'Zu prüfen':cats[category])+' ('+rows.length+')</h2>'+
+ (showIncome?'<strong>'+money(inc)+'</strong>':category===null?'':'<button onclick="pickCategory(null)">'+(annual?'Monatsergebnisse':incomeOnly?'Alle Einnahmen':'Alle Buchungen')+'</button>')+'</div>'+
+(showIncome&&!rows.length?'<p>Keine Einnahmen in diesem Monat.</p>':'')+
 renderItems(rows)+(credits.length?'<div class="row" style="margin-top:22px"><h2>Erstattungen ('+credits.length+')</h2><strong>'+money(credits.reduce((sum,r)=>sum+(r.excluded?0:r.v),0))+'</strong></div>'+renderItems(credits):'')
 function renderItems(rows){
- return rows.map(r=>'<div class="item '+(r.excluded?'muted':'')+'"><div class=details><div class=row><b style="white-space:normal">'+titleOf(r)+'</b><b>'+(refundModes.includes(treatment(r))?'<span style="color:#157049">+'+money(r.v)+'</span>':(r.c===etf&&r.v<0?'Sparen · '+money(-r.v):money(r.v)))+'</b></div>'+purposeText(r)+'<div class=row><small>'+r.d.slice(8)+'.'+r.d.slice(5,7)+'. · '+accounts[r.a]+'</small>'+categoryMenu(r)+'</div>'+(r.excluded?'':modePicker(r))+'</div></div>').join('')
+ return rows.map(r=>'<div class="item '+(r.excluded?'muted':'')+'"><div class=details><div class=row><b style="white-space:normal">'+titleOf(r)+'</b><b>'+(refundModes.includes(treatment(r))?'<span style="color:#157049">+'+money(r.v)+'</span>':(r.c===etf&&r.v<0?'Sparen · '+money(-r.v):money(r.v)))+'</b></div>'+purposeText(r)+((r.patternLearned&&!r.manual)||r.inferredMode?'<small>Aus Vormonaten übernommen</small>':'')+'<div class=row><small>'+r.d.slice(8)+'.'+r.d.slice(5,7)+'. · '+accounts[r.a]+'</small>'+categoryMenu(r)+'</div>'+(r.excluded?'':modePicker(r))+'</div></div>').join('')
 }
 }
 function fail(message){throw new Error(message)}
@@ -629,6 +640,57 @@ function categoryKey(row){
  const text=clean(purpose).replace(/^(visa debitkartenumsatz vom) \d{2}\.\d{2}\.\d{2,4}\b/,'$1')
  return JSON.stringify([row.a,Math.sign(row.v),name,text])
 }
+// Only explicit decisions are evidence. Inferred labels never train another rule.
+function patternKey(r){
+ if(!r.key||r.excluded||r.singleOnly||merchantOf(r)!==null)return null
+ const clean=x=>String(x||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim()
+ const name=clean(r.name)
+ if(name.length<3||/^(buchung|paypal|klarna|stripe|adyen|sumup|landesbank|payone|amazon|amzn|apple\.com|lastschrift|überweisung)\b/.test(name))return null
+ const purpose=clean(JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4])
+  .replace(/\b\d{1,2}[./-]\d{1,2}[./-](?:20)?\d{2}\b|\b20\d\d-\d\d-\d\d\b/g,'#')
+  .replace(/\b(?:0?[1-9]|1[0-2])[./-]20\d\d\b/g,'#')
+  .replace(/\b(?:januar|februar|märz|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)(?: 20\d\d)?\b/g,'#')
+  .replace(/\b(rechnung|rechnung nr|rechnungsnummer|bestellung|referenz|beleg|invoice)[:. -]+\d+\b/g,'$1 #')
+ if(!/[a-zäöüß]{3}/.test(purpose))return null
+ return JSON.stringify([r.a,name,purpose,r.v>0?r.v:-1])
+}
+function learnPatterns(incoming,history){
+ const evidence=new Map()
+ for(const r of history){
+  if(r.v<0?!r.manual:!r.mode||r.inferredMode)continue
+  const key=patternKey(r)
+  if(!key)continue
+  if(!evidence.has(key))evidence.set(key,[])
+  evidence.get(key).push(r)
+ }
+ for(const r of incoming){
+  if(r.excluded||r.manual||r.learned||r.mode||r.singleOnly||r.v===0)continue
+  const matches=evidence.get(patternKey(r))
+  if(!matches)continue
+  const prior=matches.filter(x=>x.d.slice(0,7)<r.d.slice(0,7))
+  const months=new Set(prior.map(x=>x.d.slice(0,7)))
+  if(months.size<2)continue
+  const values=new Set(prior.map(x=>r.v<0?x.c:x.mode))
+  if(values.size!==1)continue
+  const [value]=values
+  if(r.v<0&&needsReview(r)&&![4,5,15].includes(value)){
+   r.c=value;r.learned=true;r.patternLearned=true
+  }else if(r.v>0&&refundModes.includes(value)&&value!==refundModes[etf]&&treatment(r)==='normal'){
+   r.mode=value;r.inferredMode=true
+  }
+ }
+}
+function learnLater(rows){
+ const open=rows.filter(r=>needsReview(r)&&!r.excluded&&!r.singleOnly&&typeof r.fixed!=='boolean'&&typeof r.fixedOnce!=='boolean')
+ const copies=open.map(r=>({...r}))
+ learnPatterns(copies,rows)
+ const changes=new Map(open.map((r,i)=>[r,copies[i]]))
+ return rows.map(r=>changes.get(r)||r)
+}
+function learnedInfo(rows){
+ const n=rows.filter(r=>r.learned||r.inferredMode).length
+ return n?' · '+n+' aus früheren Zuordnungen':''
+}
 function applyCategories(incoming,history){
  const rules=new Map()
  for(const row of history){
@@ -640,9 +702,11 @@ function applyCategories(incoming,history){
   else if(previous.time===time&&previous.c!==row.c)previous.c=null
  }
  for(const row of incoming){
+  if(row.manual||row.singleOnly||row.excluded||!row.key)continue
   const rule=rules.get(categoryKey(row))
   if(rule&&rule.c!==null){row.c=rule.c;row.learned=true}
  }
+ learnPatterns(incoming,history)
 }
 function fresh(incoming,existing){
  const known=[new Set(),new Set()]
@@ -772,6 +836,7 @@ pending=fresh(incoming,demo?[]:data.map(r=>repairs.get(r)||r)).sort((a,b)=>b.d.l
 skippedCount=incoming.length-pending.length
 if(!demo)applyCategories(pending,data)
 statusText.textContent=!pending.length?'Keine neuen gebuchten Umsätze. Prüfe Zeitraum und bereits importierte Buchungen.':pending.length+' neue Buchungen · Summe '+money(pending.reduce((n,r)=>n+r.v,0))
+statusText.textContent+=learnedInfo(pending)
 if(meta.bank&&pending.length){
  const count=duplicatePairs(pending).length
  if(count)statusText.textContent+=' · '+count+' mögliche Doppelbuchungen. Nach dem Import unter Importverwaltung prüfen.'

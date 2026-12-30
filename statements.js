@@ -242,6 +242,7 @@ function statementRows(doc,a){
    })
    const skipped=plan.reduce((n,x)=>n+x.skipped,0)
    msg.textContent=rows.length+' neue Buchungen · '+money(rows.reduce((n,r)=>n+r.v,0))+'\n'+skipped+' bereits vorhanden'+(warnings?'\n'+warnings+' mögliche Doppelbuchungen mit gleichem Datum und Betrag. Bitte frühere Importe prüfen.':'')
+   msg.textContent+=learnedInfo(rows)
    submit.disabled=!rows.length
   }
  }

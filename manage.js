@@ -87,7 +87,26 @@ function isCongstar(r){
  const purpose=r.key?JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]:''
  return /\bcong[\s-]*star\b/i.test(r.name+' '+(purpose||''))
 }
+// Distinguish shared household contributions from unrelated transfers to the same payee.
+function householdSeries(r){
+ if(r.v>=0||!r.key||[5,15].includes(r.c))return ''
+ const purpose=JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||''
+ const text=purpose.toLowerCase().replace(/[^a-z0-9äöüß]+/g,' ').trim()
+ if(/\bmiete (?:und )?(?:einkauf|essen)\b/.test(text))return 'Miete und Einkauf / Essen'
+ if(/\behe ?geld\b/.test(text))return 'Ehegeld'
+ return ''
+}
+function isWellhub(r){
+ if(r.v>=0||r.c!==9)return false
+ const purpose=r.key?JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]:''
+ return /\b(?:well[\s.-]*hub|gym[\s.-]*pass)\b/i.test(r.name+' '+(purpose||''))
+}
+function recurringSeries(r){
+ return isWellhub(r)?'Wellhub':householdSeries(r)
+}
 function fixedKey(r){
+ const series=recurringSeries(r)
+ if(series)return JSON.stringify([r.a,'series',series])
  if(isCongstar(r))return JSON.stringify([r.a,'congstar',8])
  if(r.v>=0||[5,15].includes(r.c))return null
  const merchant=merchantOf(r)
@@ -96,12 +115,134 @@ function fixedKey(r){
  return JSON.stringify([r.a,name,r.c])
 }
 function monthNumber(r){return Number(r.d.slice(0,4))*12+Number(r.d.slice(5,7))}
+function eligibleCost(r){
+ return r.v<0&&!r.excluded&&![5,15].includes(r.c)
+}
+function ruleKey(r){
+ if(!eligibleCost(r))return null
+ const key=fixedKey(r)
+ if(key)return key
+ const exact=r.key&&categoryKey(r)
+ return exact?JSON.stringify(['exact',exact,r.c]):null
+}
+function pickCost(query='',all=false){
+ const choices=[]
+ data.forEach((r,index)=>{
+  if(r.a!==filter||!eligibleCost(r))return
+  const purpose=r.key?JSON.parse(r.key.slice(0,r.key.lastIndexOf('#')))[4]||'':''
+  const name=merchantOf(r)||r.name
+  choices.push({r,index,purpose,name,search:[name,r.name,purpose,cats[r.c],money(-r.v)].join(' ').toLowerCase()})
+ })
+ choices.sort((x,y)=>y.r.d.localeCompare(x.r.d))
+ showPanel('Fixkosten hinzufügen','<p>'+accounts[filter]+' · Wähle eine Ausgabe aus.</p>'+
+  '<input type=search id=costSearch aria-label="Ausgaben durchsuchen" placeholder="Name, Verwendungszweck oder Betrag">'+
+  '<label class=monthChoice><input type=checkbox id=costAll>Alle Monate durchsuchen</label><div id=costChoices></div>')
+ manager.scrollTop=0
+ const search=panel.querySelector('#costSearch'),months=panel.querySelector('#costAll'),list=panel.querySelector('#costChoices')
+ search.value=query
+ months.checked=all
+ function update(){
+  const q=search.value.trim().toLowerCase()
+  const items=choices.filter(x=>(months.checked||x.r.d.startsWith(month()))&&x.search.includes(q))
+  list.innerHTML=items.map(({r,index,purpose,name})=>
+   '<button class="costChoice" data-index="'+index+'"><span class=row><b>'+esc(name)+'</b><b>'+money(-r.v)+'</b></span><small>'+r.d.split('-').reverse().join('.')+' · '+cats[r.c]+'</small><small>'+esc(purpose)+'</small></button>'
+  ).join('')||'<p>Keine passende Ausgabe gefunden. Prüfe den Suchbegriff oder wähle alle Monate.</p>'
+ }
+ search.oninput=months.onchange=update
+ list.onclick=e=>{
+  const button=e.target.closest('button')
+  if(button)editCost(Number(button.dataset.index),{query:search.value,all:months.checked})
+ }
+ update()
+}
+function editCost(index,origin){
+ const row=data[index]
+ if(!row||!eligibleCost(row)||demo)return
+ const key=ruleKey(row)
+ const matches=key?data.filter(r=>ruleKey(r)===key).sort((a,b)=>b.d.localeCompare(a.d)):[]
+ const prior=matches.find(r=>typeof r.fixed==='boolean')?.fixed
+ const label=v=>v===true?'Fixkosten':v===false?'Keine Fixkosten':'Automatisch'
+ const buttons=scope=>'<div class="row">'+['Ja','Nein','Automatisch'].map((text,i)=>'<button data-scope="'+scope+'" data-choice="'+i+'">'+text+'</button>').join('')+'</div>'
+ showPanel('Fixkosten',(origin?'<button id="backToCosts">‹ Andere Buchung wählen</button>':'')+ledger([row])+
+  '<article><b>Nur diese Buchung</b><p>'+label(row.fixedOnce)+' · Eine Einzelentscheidung hat Vorrang.</p>'+buttons('once')+'</article>'+
+  (key?'<article><b>Als wiederkehrende Zahlung</b><p>'+label(prior)+' · '+accounts[row.a]+' · '+esc(recurringSeries(row)||merchantOf(row)||row.name)+'</p><p>Für die gezeigten und künftig passenden Abbuchungen, auch bei geändertem Betrag. Andere Einzelentscheidungen bleiben bestehen.</p><details><summary>'+matches.length+' passende Buchungen ansehen</summary>'+ledger(matches)+'</details>'+buttons('series')+'</article>':'<p>Kein eindeutiger Empfänger für eine wiederkehrende Regel.</p>')+
+  '<p>„Automatisch“ entfernt die jeweilige Festlegung. Die Monatsbilanz bleibt unverändert.</p>')
+ manager.scrollTop=0
+ if(origin)panel.querySelector('#backToCosts').onclick=()=>pickCost(origin.query,origin.all)
+ for(const button of panel.querySelectorAll('[data-scope]')){
+  button.onclick=()=>{
+   const single=button.dataset.scope==='once'
+   const records=new Set(single?[row]:matches)
+   const field=single?'fixedOnce':'fixed'
+   const choice=[true,false,undefined][Number(button.dataset.choice)]
+   const next=data.map(r=>{
+    if(!records.has(r))return r
+    const copy={...r}
+    if(choice===undefined)delete copy[field]
+    else copy[field]=choice
+    if(!single&&r===row&&choice!==undefined)delete copy.fixedOnce
+    return copy
+   })
+   if(commitRows(next,true))manager.close()
+  }
+ }
+}
+// Only predict costs for regular household bills, never arbitrary purchases.
+function stableBill(months){
+ if(months.length<4||![0,8,9,10,12,13].includes(months[0][0].c))return false
+ const sample=months.slice(0,4)
+ if(sample.some((m,i)=>monthNumber(sample[0][0])-monthNumber(m[0])!==i||m.length!==sample[0].length))return false
+ return sample[0].every((r,i)=>{
+  const charges=sample.map(m=>m[i])
+  const days=charges.map(x=>Math.min(28,+x.d.slice(8)))
+  return charges.every(x=>x.v===r.v)&&Math.max(...days)-Math.min(...days)<=5
+ })
+}
 function fixedList(){
- const rows=data.filter(r=>!r.excluded&&r.a===filter&&fixedKey(r)&&(isCongstar(r)||r.d.slice(0,7)<=month()))
+ const rows=data.filter(r=>r.a===filter&&eligibleCost(r))
  const results=[]
- for(const group of buckets(rows,fixedKey)){
+ const rules=new Map()
+ for(const r of rows){
+  const key=ruleKey(r)
+  if(key&&typeof r.fixed==='boolean'&&(!rules.has(key)||r.d>rules.get(key).d))rules.set(key,r)
+ }
+ for(const r of rows){
+  if(typeof r.fixedOnce==='boolean'&&r.d.startsWith(month()))
+   results.push({single:true,group:[r],decision:r.fixedOnce,latest:r,recent:[r]})
+ }
+ const regular=rows.filter(r=>typeof r.fixedOnce!=='boolean'&&ruleKey(r))
+ for(const group of buckets(regular,ruleKey)){
   group.sort((a,b)=>b.d.localeCompare(a.d))
+  const series=recurringSeries(group[0])
+  const rule=rules.get(ruleKey(group[0]))
   const months=buckets(group,monthNumber)
+  if(rule){
+   const runs=months.filter(payments=>payments[0].d.slice(0,7)<=month())
+   if(runs[0]?.[0].d.startsWith(month()))results.push({series,manualRule:true,group,decision:rule.fixed,latest:runs[0][0],recent:runs.flat(),runs})
+   continue
+  }
+  if(!fixedKey(group[0]))continue
+  if(!series&&!isCongstar(group[0])){
+   while(months.length&&months[0][0].d.slice(0,7)>month())months.shift()
+   if(!months.length)continue
+  }
+  const pastMonths=months.filter(m=>m[0].d.slice(0,7)<=month())
+  if(pastMonths[0]?.[0].d.startsWith(month())&&stableBill(pastMonths)){
+   const runs=[]
+   for(const payments of pastMonths){
+    if(runs.length&&monthNumber(runs.at(-1)[0])-monthNumber(payments[0])!==1)break
+    runs.push(payments)
+   }
+   results.push({series,group,decision:true,automatic:true,latest:runs[0][0],recent:runs.flat(),runs})
+   continue
+  }
+  if(series){
+   const runs=months.filter(payments=>payments[0].d.slice(0,7)<=month())
+   if(!runs.length||!runs[0][0].d.startsWith(month()))continue
+   const decision=group.find(r=>typeof r.fixed==='boolean')?.fixed??(series==='Wellhub'?true:undefined)
+   results.push({series,group,decision,latest:runs[0][0],recent:runs.flat(),runs})
+   continue
+  }
   if(isCongstar(group[0])){
    const past=months.filter(payments=>payments[0].d.slice(0,7)<=month())
    if(!past.length)continue
@@ -141,7 +282,8 @@ function decideFixed(i,choice){
  const item=fixedList()[i]
  if(!item||demo)return
  const records=new Set(item.group)
- commitRows(data.map(r=>records.has(r)?{...r,fixed:choice}:r))
+ const field=item.single?'fixedOnce':'fixed'
+ commitRows(data.map(r=>records.has(r)?{...r,[field]:choice}:r))
 }
 function fixedShares(){
  const groups=new Map(),shares=new Map()
@@ -163,7 +305,10 @@ function fixedShares(){
    const purpose=credit.key?JSON.parse(credit.key.slice(0,credit.key.lastIndexOf('#')))[4]:''
    const text=normalize(purpose||'')
    let candidates=charges
-   if(charges.length>1){
+   if(/wellhub|gympass/.test(text)&&refundModes.indexOf(treatment(credit))===9){
+    candidates=charges.filter(isWellhub)
+    if(!candidates.length)continue
+   }else if(charges.length>1){
     const named=charges.filter(r=>{
      if(text.includes('congstar')&&isCongstar(r))return true
      const name=normalize(merchantOf(r)||r.name)
@@ -215,14 +360,15 @@ function fixedPanel(){
    const rows=charges(item),net=total(rows),gross=rows.reduce((s,x)=>s-x.v,0)
    const uncertain=rows.some(x=>shares.get(x).uncertain)
    const previous=item.runs?item.runs[1]:recent.slice(1,2)
-   const delta=previous?.length?net-total(previous):0
-  return '<div class=item><div class=row><b>'+titleOf(r)+'</b><b>'+money(net)+'</b></div>'+
+   const delta=previous?.length&&monthNumber(r)-monthNumber(previous[0])===1?net-total(previous):0
+  return '<div class=item><div class=row><b>'+(item.series||titleOf(r))+'</b><b>'+money(net)+'</b></div>'+
     (net < gross?'<small>'+money(gross)+' − '+money(gross-net)+' erstattet</small><br>':'')+
     (uncertain?'<p>Erstattung nicht eindeutig zuordenbar.</p>':'')+
-    '<small>'+cats[r.c]+' · '+(item.runs?.length||recent.length)+' Monate in Folge</small>'+
+    '<small>'+(item.automatic?'Automatisch erkannt · ':'')+cats[r.c]+' · '+(item.single?'Einzelentscheidung':item.series||item.manualRule?recent.length+(recent.length===1?' Zahlung':' Zahlungen')+' bis Monatsende':(item.runs?.length||recent.length)+' Monate in Folge')+'</small>'+
    (!r.d.startsWith(month())?'<p>Zuletzt gebucht im '+r.d.slice(5,7)+'/'+r.d.slice(0,4)+'</p>':'')+
    (delta?'<p>'+money(Math.abs(delta))+(delta>0?' mehr':' weniger')+' als im Vormonat</p>':'')+
    '<details><summary>Verlauf anzeigen</summary>'+fixedHistory(recent,shares)+'</details><div class=row>'+
+   '<button onclick="editCost('+data.indexOf(r)+')">Bearbeiten</button>'+
    (decision===true?'':'<button class=active onclick="decideFixed('+i+',true)">Als Fixkosten bestätigen</button>')+
    (decision===false?'':'<button onclick="decideFixed('+i+',false)">Keine Fixkosten</button>')+'</div></div>'
  }
@@ -232,11 +378,12 @@ function fixedPanel(){
   return '<h3>'+title+'</h3>'+items.map(card).join('')
  }
  const rejected=list.filter(x=>x.decision===false)
- box.innerHTML='<details '+(expanded?'open':'')+'><summary><span class=row><b>Fixkosten</b><bdi>'+money(sum)+'</bdi></span><small>'+current.length+' bestätigt · Eigenanteil'+(pending?' · '+pending+' zur Prüfung':'')+'</small></summary>'+
+ box.innerHTML='<details '+(expanded?'open':'')+'><summary><span class=row><b>Fixkosten</b><bdi>'+money(sum)+'</bdi></span><small>'+current.length+' berücksichtigt · Eigenanteil'+(pending?' · '+pending+' zur Prüfung':'')+'</small></summary>'+
+ (demo?'':'<button class="active" id="addCost" onclick="pickCost()">＋ Hinzufügen</button>')+
  (uncertain?'<p>Unklare Erstattungen sind hier noch nicht abgezogen.</p>':'')+
- section(undefined,'Vorschläge')+section(true,'Bestätigt')+
+ section(undefined,'Vorschläge')+section(true,'Berücksichtigt')+
  (rejected.length?'<details><summary>Abgelehnt ('+rejected.length+')</summary>'+rejected.map(card).join('')+'</details>':'')+
- '<small>Vorschläge ab drei Monaten mit je einer ähnlichen Zahlung beim selben Empfänger.</small></details>'
+ '<small>Regelmäßige Verträge und Wohnkosten zählen nach vier stabilen Monaten automatisch. Wellhub zählt ab der ersten Buchung. Ehegeld und gemeinsame Mietzahlungen werden ab der ersten passenden Buchung vorgeschlagen. Sonst sind in der Regel drei ähnliche Monatszahlungen erforderlich.</small></details>'
 }
 function legacyControls(group,i){
  const list=buckets(group,r=>r.d.slice(0,7)).sort((a,b)=>b[0].d.localeCompare(a[0].d))
